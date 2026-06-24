@@ -876,6 +876,7 @@ export default class MprisPlayerControlExtension extends Extension {
 
                 if (this._mprisPlayer?.get_name_owner() === oldOwner) {
                     this._removePlayerProxy(null);
+                    this._activePlayerIndex = 0;
                     
                     if (this._settings.get_boolean("auto-select")) {
                         this._addPlayerProxy(this._activePlayerIndex);
