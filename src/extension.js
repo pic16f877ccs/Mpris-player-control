@@ -11,17 +11,24 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {getMixerControl} from 'resource:///org/gnome/shell/ui/status/volume.js';
 import {OsdProgressWindow} from './osdProgress.js';
+import {PlayerRegistry} from './playerRegistry.js';
 
 import {
     ALLOW_AMPLIFIED_VOLUME_KEY, AUDIO_VOLUME_ICONS, CONTROL_KEYS_LAYOUT,
-    FREEDESKTOP_DBUS_IFACE_PATH, FREEDESKTOP_DBUS_OBJECT_PATH, FREEDESKTOP_DBUS_IFACE_XML,
-    FREEDESKTOP_DBUS_PROPERTIES_IFACE_XML, MPRIS_IFACE_PATH, MPRIS_OBJECT_PATH,
-    MPRIS_PLAYER_IFACE_XML, MPRIS_IFACE_XML, FREEDESKTOP_DBUS_INDEX, TRIPLE_CONTROL_KEYS,
+    FREEDESKTOP_DBUS_PROPERTIES_IFACE_XML, MPRIS_OBJECT_PATH,
+    MPRIS_PLAYER_IFACE_XML, MPRIS_IFACE_XML, TRIPLE_CONTROL_KEYS,
     IndicatorFlexibility, DbusProxy, DbusProxyProperties, MprisProxy, MprisPlayerProxy,
 } from './constants.js';
+import {createLogger} from './infrastructure/Logger.js';
+import {SignalRegistry} from './infrastructure/SignalRegistry.js';
 
 export default class MprisPlayerControlExtension extends Extension {
     enable() {
+        this._logger = createLogger('mpris-player-control');
+        this._signalRegistry = new SignalRegistry();
+        this._playerRegistry = new PlayerRegistry();
+        this._playerRegistryReady = false;
+
         this._indicator = new PanelMenu.Button(0.5, this.metadata.name, false);
         this._indicator?._clickGesture?.set_enabled(false);
 
@@ -60,7 +67,7 @@ export default class MprisPlayerControlExtension extends Extension {
         this._initPlayerIndicator();
         this._addPlaybackButtons(this._playbackButtonLayout);
         this._initSignalConnects();
-        this._initMprisPlayer();
+        this._initPlayerRegistry();
     }
 
     _hasIndicatorBoxChild(boxChildName) {
@@ -119,8 +126,8 @@ export default class MprisPlayerControlExtension extends Extension {
     _connectVolumeControl() {
         this._playerIcon.reactive = true;
 
-        if (this._controlVolumeHandler === null) {
-            this._controlVolumeHandler = this._playerIcon.connect('scroll-event', (_actor, event) => {
+        if (!this._signalRegistry.has('player-icon.scroll-event')) {
+            this._signalRegistry.connect('player-icon.scroll-event', this._playerIcon, 'scroll-event', (_actor, event) => {
                 const direction = event.get_scroll_direction();
                 if (direction === Clutter.ScrollDirection.UP) {
                     this._adjustStreamVolume(0.25);
@@ -134,8 +141,8 @@ export default class MprisPlayerControlExtension extends Extension {
             });
         }
 
-        if (this._preferredVolumeHandler === null) {
-            this._preferredVolumeHandler = this._playerIcon.connect('button-press-event', (_actor, event) => {
+        if (!this._signalRegistry.has('player-icon.button-press-event')) {
+            this._signalRegistry.connect('player-icon.button-press-event', this._playerIcon, 'button-press-event', (_actor, event) => {
                 if (event.get_button() !== Clutter.BUTTON_MIDDLE) {
                     return Clutter.EVENT_PROPAGATE;
                 }
@@ -149,15 +156,11 @@ export default class MprisPlayerControlExtension extends Extension {
     _disconnectVolumeControl() {
         this._playerIcon.reactive = false;
 
-        if (this._controlVolumeHandler !== null) {
-            this._playerIcon.disconnect(this._controlVolumeHandler);
-            this._controlVolumeHandler = null;
-        }
+        this._signalRegistry.disconnect('player-icon.scroll-event');
+        this._signalRegistry.disconnect('player-icon.button-press-event');
 
-        if (this._preferredVolumeHandler !== null) {
-            this._playerIcon.disconnect(this._preferredVolumeHandler);
-            this._preferredVolumeHandler = null;
-        }
+        this._controlVolumeHandler = null;
+        this._preferredVolumeHandler = null;
     }
 
     _adjustStreamVolume(increment) {
@@ -227,7 +230,7 @@ export default class MprisPlayerControlExtension extends Extension {
                     stream.volume = Math.clamp(nextVolume, 0, maxVolume);
                     stream.push_volume();
                 } catch (e) {
-                    logError(e, 'Preferred volume transition failed');
+                    this._logger.error(e, 'Preferred volume transition failed');
                     this._stopPreferredVolumeTransition();
                     return GLib.SOURCE_REMOVE;
                 }
@@ -387,14 +390,15 @@ export default class MprisPlayerControlExtension extends Extension {
 
         if (button == Clutter.BUTTON_SECONDARY) {
             const activePlayerName = this._mprisPlayer?.get_name();
+            const selectorList = this._playerRegistry?.getSelectorList?.() ?? [];
 
-            if (Object.keys(this._listPlayerNames).length === 0) {
+            if (selectorList.length === 0) {
                 const emptyItem = new PopupMenu.PopupMenuItem("No active players");
                 emptyItem.setSensitive(false);
                 emptyItem.add_style_class_name("dim-label");
                 this._indicator.menu.addMenuItem(emptyItem);
             } else {
-                for (const [player_id, player_name] of Object.entries(this._listPlayerNames)) {
+                for (const {busName: player_id, humanName: player_name} of selectorList) {
                     const label = (typeof player_name === 'string' && player_name.trim())
                         ? player_name.trim()
                         : (player_id?.split('.').pop()?.trim() || _('Unknown player'));
@@ -466,7 +470,7 @@ export default class MprisPlayerControlExtension extends Extension {
 
             settingsMenuItem.connect('activate', () => {
                 void this.openPreferences().catch(e => {
-                    logError(e, 'failed to open extension preferences');
+                    this._logger.error(e, 'failed to open extension preferences');
                 });
             });
 
@@ -572,12 +576,26 @@ export default class MprisPlayerControlExtension extends Extension {
         return index >= 0 ? index : null;
     }
 
-    async _initMprisPlayer() {
+    async _initPlayerRegistry() {
         try {
-            await this._dbus();
+            this._signalRegistry.connect(
+                'player-registry.player-added',
+                this._playerRegistry,
+                'player-added',
+                (_registry, busName) => this._onPlayerRegistryAdded(busName),
+            );
 
-            this._mprisPlayerNames = await this._getMprisPlayersNames();
-            await Promise.all(this._mprisPlayerNames.map(name => this._addPlayerName(name)));
+            this._signalRegistry.connect(
+                'player-registry.player-removed',
+                this._playerRegistry,
+                'player-removed',
+                (_registry, busName) => this._onPlayerRegistryRemoved(busName),
+            );
+
+            await this._playerRegistry.initialize();
+
+            this._syncPlayerRegistryState();
+            this._playerRegistryReady = true;
 
             const auto = this._settings.get_boolean("auto-select");
 
@@ -591,7 +609,55 @@ export default class MprisPlayerControlExtension extends Extension {
             this._addPlayerProxy(this._activePlayerIndex);
 
         } catch (e) {
-            logError(e, 'could not initialize MPRIS player');
+            this._logger.error(e, 'could not initialize MPRIS player');
+        }
+    }
+
+    _syncPlayerRegistryState() {
+        const selectorList = this._playerRegistry?.getSelectorList?.() ?? [];
+        this._mprisPlayerNames = selectorList.map(({busName}) => busName);
+        this._listPlayerNames = Object.fromEntries(
+            selectorList.map(({busName, humanName}) => [busName, humanName])
+        );
+
+        this._settings.set_value(
+            'list-player-names',
+            GLib.Variant.new('a{ss}', this._listPlayerNames),
+        );
+    }
+
+    _onPlayerRegistryAdded(busName) {
+        if (this._mprisPlayerNames.includes(busName)) {
+            return;
+        }
+
+        this._mprisPlayerNames.push(busName);
+        this._syncPlayerRegistryState();
+
+        if (this._playerRegistryReady && this._settings.get_boolean('auto-select') && this._mprisPlayer === null) {
+            this._activePlayerIndex = 0;
+            this._addPlayerProxy(this._activePlayerIndex);
+        }
+    }
+
+    _onPlayerRegistryRemoved(busName) {
+        const index = this._getActivePlayerIndex(busName);
+        if (index === null) {
+            this._syncPlayerRegistryState();
+            return;
+        }
+
+        this._mprisPlayerNames.splice(index, 1);
+        delete this._listPlayerNames[busName];
+        this._syncPlayerRegistryState();
+
+        if (this._mprisPlayer?.get_name() === busName) {
+            this._removePlayerProxy(null);
+            this._activePlayerIndex = 0;
+
+            if (this._settings.get_boolean('auto-select')) {
+                this._addPlayerProxy(this._activePlayerIndex);
+            }
         }
     }
 
@@ -613,7 +679,7 @@ export default class MprisPlayerControlExtension extends Extension {
 
         } catch (e) {
             if (logFailure)
-                logError(e, 'property missing or player does not support shuffle');
+                this._logger.error(e, 'property missing or player does not support shuffle');
 
             return null;
         }
@@ -633,7 +699,7 @@ export default class MprisPlayerControlExtension extends Extension {
             return true;
         } catch (e) {
             if (logFailure)
-                logError(e, 'could not set player shuffle');
+                this._logger.error(e, 'could not set player shuffle');
 
             return false;
         }
@@ -689,42 +755,8 @@ export default class MprisPlayerControlExtension extends Extension {
                 ? position
                 : 0;
         } catch (e) {
-            logError(e, 'could not get player position');
+            this._logger.error(e, 'could not get player position');
             return 0;
-        }
-    }
-
-    async _addPlayerName(name) {
-        try {
-            const mpris = await this._mpris(name);
-            if(!mpris) {
-                return;
-            }
-
-            const playerName = this._getPlayerName(mpris)?.trim();
-            const fallbackName = name?.split('.').pop()?.trim();
-            this._listPlayerNames[name] = playerName || fallbackName || _('Unknown player');
-
-            this._settings.set_value(
-                'list-player-names',
-                GLib.Variant.new('a{ss}',
-                this._listPlayerNames),
-            );
-        } catch (e) {
-            logError(e, 'could not initialize MPRIS player');
-        }
-    }
-
-    async _getMprisPlayersNames() {
-        try {
-            const dbusNamesList = await this._dbusProxy.ListNamesAsync();
-
-            return dbusNamesList[FREEDESKTOP_DBUS_INDEX] 
-                .filter(element => element.startsWith(MPRIS_IFACE_PATH));
-        } catch (e) {
-            logError(e, `could not get list Dbus objects ${MPRIS_IFACE_PATH}`);
-
-            return [];
         }
     }
 
@@ -782,30 +814,10 @@ export default class MprisPlayerControlExtension extends Extension {
             this._statusButtonManager(this._mprisPlayer.PlaybackStatus);
 
         } catch (e) {
-            logError(e, `could not add proxy player ${this._mprisPlayerNames}`);
+            this._logger.error(e, `could not add proxy player ${this._mprisPlayerNames}`);
         }
     }
     
-    async _dbus() {
-        try {
-            this._dbusProxy =  await new DbusProxy(
-                Gio.DBus.session,
-                FREEDESKTOP_DBUS_IFACE_PATH,
-                FREEDESKTOP_DBUS_OBJECT_PATH,
-            );
-
-            this._dbusProxyHandler = this._dbusProxy.connectSignal(
-                'NameOwnerChanged',
-                this._onNameOwnerChanged.bind(this)
-            );
-
-        } catch (e) {
-            logError(e, `could not initialize proxy for interface ${FREEDESKTOP_DBUS_IFACE_XML}`);
-
-            return null;
-        }
-    }
-
     async _dbusProperties(playerName) {
         try {
             if (!playerName) {
@@ -820,69 +832,12 @@ export default class MprisPlayerControlExtension extends Extension {
             );
 
         } catch (e) {
-            logError(
+            this._logger.error(
                 e,
                 `could not initialize proxy for interface ${FREEDESKTOP_DBUS_PROPERTIES_IFACE_XML}`
             );
 
             return null;
-        }
-    }
-
-    _getPlayerName(mprisProxy) {
-        if (mprisProxy.DesktopEntry) {
-            const desktop_id = `${mprisProxy.DesktopEntry}.desktop`;
-            return Shell.AppSystem.get_default().lookup_app(desktop_id)?.get_name()?? mprisProxy.Identity;
-        }
-
-        return  mprisProxy.Identity;
-    }
-
-    _onNameOwnerChanged(_proxy, _nameOwner, [name, oldOwner, newOwner]) {
-        if (name.startsWith(MPRIS_IFACE_PATH)) {
-            if (newOwner) {
-                this._mprisPlayerNames.push(name);
-                this._addPlayerName(name);
-
-                if (!this._settings.get_boolean("auto-select")) {
-                    this._activePlayerIndex = this._getActivePlayerIndex(this._activePlayerName);
-
-                    if (this._activePlayerIndex === null) {
-                        return;
-                    }
-
-                    this._addPlayerProxy(this._activePlayerIndex);
-                    return;
-
-                } else {
-                    this._activePlayerIndex = 0;
-                }
-
-                if (this._mprisPlayerNames.length == 1) {
-                    this._addPlayerProxy(this._activePlayerIndex);
-                }
-
-                return;
-            }
-
-            if (oldOwner) {
-                const index = this._getActivePlayerIndex(name);
-                if (index === null) {
-                    return;
-                }
-
-                this._mprisPlayerNames.splice(index, 1);
-                delete this._listPlayerNames[name];
-
-                if (this._mprisPlayer?.get_name_owner() === oldOwner) {
-                    this._removePlayerProxy(null);
-                    this._activePlayerIndex = 0;
-                    
-                    if (this._settings.get_boolean("auto-select")) {
-                        this._addPlayerProxy(this._activePlayerIndex);
-                    }
-                }
-            }
         }
     }
 
@@ -895,7 +850,7 @@ export default class MprisPlayerControlExtension extends Extension {
             );
 
         } catch (e) {
-            logError(e, `could not initialize proxy for interface ${MPRIS_IFACE_XML}`);
+            this._logger.error(e, `could not initialize proxy for interface ${MPRIS_IFACE_XML}`);
 
             return null;
         }
@@ -914,7 +869,9 @@ export default class MprisPlayerControlExtension extends Extension {
     _connectPlayerProperties() {
         this._disconnectPlayerProperties();
 
-        this._playerPropertiesHandler = this._mprisPlayer.connect(
+        this._signalRegistry.connect(
+            'player.g-properties-changed',
+            this._mprisPlayer,
             'g-properties-changed',
             (_proxy, changed, _invalidated) => {
                 const unpacked = changed.recursiveUnpack();
@@ -930,6 +887,8 @@ export default class MprisPlayerControlExtension extends Extension {
                 }
             }
         );
+
+        this._playerPropertiesHandler = null;
     }
 
     _statusButtonManager(status) {
@@ -989,8 +948,8 @@ export default class MprisPlayerControlExtension extends Extension {
     }
 
     _connectSeekControlBox() {
-        if (this._controlControlBoxHandler === null) {
-            this._controlControlBoxHandler = this._controlBox.connect('scroll-event', async (_actor, event) => {
+        if (!this._signalRegistry.has('control-box.scroll-event')) {
+            this._signalRegistry.connect('control-box.scroll-event', this._controlBox, 'scroll-event', async (_actor, event) => {
                 if (!this._mprisPlayerSeek) {
                     return Clutter.EVENT_PROPAGATE;
                 }
@@ -1025,15 +984,15 @@ export default class MprisPlayerControlExtension extends Extension {
                         return Clutter.EVENT_PROPAGATE;
                     }
                 } catch (e) {
-                    logError(e, 'Seek failed');
+                    this._logger.error(e, 'Seek failed');
                 }
 
                 return Clutter.EVENT_STOP;
             });
         }
 
-        if (this._controlSeekClickHandler === null) {
-            this._controlSeekClickHandler = this._controlBox.connect('button-press-event', async (_actor, event) => {
+        if (!this._signalRegistry.has('control-box.button-press-event')) {
+            this._signalRegistry.connect('control-box.button-press-event', this._controlBox, 'button-press-event', async (_actor, event) => {
                 return await this._handleMiddleClickSeek(event);
             });
         }
@@ -1049,22 +1008,18 @@ export default class MprisPlayerControlExtension extends Extension {
             await this._mprisPlayer.SeekAsync(largeOffsetUS);
             void this._showRewindIndicator();
         } catch (e) {
-            logError(e, 'Fast-forward seek failed');
+            this._logger.error(e, 'Fast-forward seek failed');
         }
 
         return Clutter.EVENT_STOP;
     }
 
     _disconnectSeekControlBox() {
-        if (this._controlControlBoxHandler !== null) {
-            this._controlBox.disconnect(this._controlControlBoxHandler);
-            this._controlControlBoxHandler = null;
-        }
+        this._signalRegistry.disconnect('control-box.scroll-event');
+        this._signalRegistry.disconnect('control-box.button-press-event');
 
-        if (this._controlSeekClickHandler !== null) {
-            this._controlBox.disconnect(this._controlSeekClickHandler);
-            this._controlSeekClickHandler = null;
-        }
+        this._controlControlBoxHandler = null;
+        this._controlSeekClickHandler = null;
     }
 
     _connectPlaybackButtons(layout) {
@@ -1082,7 +1037,7 @@ export default class MprisPlayerControlExtension extends Extension {
                         } catch (e) {
                             this._disablePlaybackIcons(['Forward']);
 
-                            logError(e, "MPRIS NextAsync failed");
+                            this._logger.error(e, 'MPRIS NextAsync failed');
                         }
 
                         return Clutter.EVENT_STOP;
@@ -1107,7 +1062,7 @@ export default class MprisPlayerControlExtension extends Extension {
                         } catch (e) {
                             this._disablePlaybackIcons(['Backward']);
 
-                            logError(e, "MPRIS PreviousAsync failed");
+                            this._logger.error(e, 'MPRIS PreviousAsync failed');
                         }
 
                         return Clutter.EVENT_STOP;
@@ -1132,7 +1087,7 @@ export default class MprisPlayerControlExtension extends Extension {
                         } catch (e) {
                             this._disablePlaybackIcons(['Stopped']);
 
-                            logError(e, "MPRIS StopAsync failed");
+                            this._logger.error(e, 'MPRIS StopAsync failed');
                         }
 
                         return Clutter.EVENT_STOP;
@@ -1246,10 +1201,8 @@ export default class MprisPlayerControlExtension extends Extension {
     }
 
     _disconnectPlayerProperties() {
-       if (this._playerPropertiesHandler !== null) { 
-            this._mprisPlayer.disconnect(this._playerPropertiesHandler);
-            this._playerPropertiesHandler = null;
-        }
+        this._signalRegistry.disconnect('player.g-properties-changed');
+        this._playerPropertiesHandler = null;
     }
 
     _disconnectPlaybackButtons(layout) {
@@ -1273,7 +1226,7 @@ export default class MprisPlayerControlExtension extends Extension {
             } catch (e) {
                 this._disablePlaybackIcons(['Playing', 'Paused']);
 
-                logError(e, "MPRIS PlayPauseAsync failed");
+                this._logger.error(e, 'MPRIS PlayPauseAsync failed');
             }
 
             return Clutter.EVENT_STOP;
@@ -1378,10 +1331,9 @@ export default class MprisPlayerControlExtension extends Extension {
         this._soundSettings?.disconnectObject(this);
         this._soundSettings = null;
 
-        if (this._dbusProxyHandler !== null) {
-            this._dbusProxy.disconnectSignal(this._dbusProxyHandler);
-            this._dbusProxyHandler = null;
-        }
+        this._signalRegistry?.clear();
+        this._signalRegistry = null;
+        this._dbusProxyHandler = null;
 
         this._disconnectVolumeControl();
         this._disconnectPlaybackButtons(Object.keys(this._controlButtonsHandlers));
@@ -1393,6 +1345,8 @@ export default class MprisPlayerControlExtension extends Extension {
         this._indicator?.disconnectObject(this);
         this._indicator?.destroy();
         this._indicator = null;
+
+        this._logger = null;
     }
 }
 
