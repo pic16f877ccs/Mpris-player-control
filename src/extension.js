@@ -16,8 +16,8 @@ import {PlayerRegistry} from './playerRegistry.js';
 import {
     ALLOW_AMPLIFIED_VOLUME_KEY, AUDIO_VOLUME_ICONS, CONTROL_KEYS_LAYOUT,
     FREEDESKTOP_DBUS_PROPERTIES_IFACE_XML, MPRIS_OBJECT_PATH,
-    MPRIS_PLAYER_IFACE_XML, MPRIS_IFACE_XML, TRIPLE_CONTROL_KEYS,
-    IndicatorFlexibility, DbusProxy, DbusProxyProperties, MprisProxy, MprisPlayerProxy,
+    MPRIS_PLAYER_IFACE_XML, TRIPLE_CONTROL_KEYS,
+    IndicatorFlexibility, DbusProxy, DbusProxyProperties, MprisPlayerProxy,
 } from './constants.js';
 import {createLogger} from './infrastructure/Logger.js';
 import {SignalRegistry} from './infrastructure/SignalRegistry.js';
@@ -786,6 +786,14 @@ export default class MprisPlayerControlExtension extends Extension {
                 this._disconnectPlayerProperties();
             }
 
+            const selectedPlayer = await this._playerRegistry.selectPlayerByBus(
+                this._mprisPlayerNames[mprisPlayerIndex]
+            );
+
+            if (!selectedPlayer) {
+                return;
+            }
+
             this._mprisPlayer = await new MprisPlayerProxy(
                 Gio.DBus.session,
                 this._mprisPlayerNames[mprisPlayerIndex],
@@ -795,10 +803,7 @@ export default class MprisPlayerControlExtension extends Extension {
 
             await this._dbusProperties(this._mprisPlayerNames[mprisPlayerIndex]);
 
-            this._mprisProxy = await this._mpris(this._mprisPlayerNames[mprisPlayerIndex]);
-            if(!this._mprisProxy) {
-                return;
-            }
+            this._mprisProxy = selectedPlayer.proxy;
 
             await this._applyShufflePreference();
             this._connectVolumeControl();
@@ -836,21 +841,6 @@ export default class MprisPlayerControlExtension extends Extension {
                 e,
                 `could not initialize proxy for interface ${FREEDESKTOP_DBUS_PROPERTIES_IFACE_XML}`
             );
-
-            return null;
-        }
-    }
-
-    async _mpris(mprisPlayerName) {
-        try {
-            return await new MprisProxy(
-                Gio.DBus.session,
-                mprisPlayerName,
-                MPRIS_OBJECT_PATH,
-            );
-
-        } catch (e) {
-            this._logger.error(e, `could not initialize proxy for interface ${MPRIS_IFACE_XML}`);
 
             return null;
         }
