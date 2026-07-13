@@ -14,10 +14,20 @@ const MprisProxy = Gio.DBusProxy.makeProxyWrapper(MprisIface);
 const MPRIS_PLAYER_PREFIX = 'org.mpris.MediaPlayer2.';
 const MPRIS_OBJECT_PATH = '/org/mpris/MediaPlayer2';
 
+export const SelectionMode = Object.freeze({
+    AUTO: 'auto',
+    MANUAL: 'manual',
+});
+
 export const PlayerRegistry = GObject.registerClass({
     GTypeName: 'PlayerRegistry',
     Signals: {
-        'player-added': { param_types: [GObject.TYPE_STRING] },
+        'player-added': {
+            param_types: [
+                GObject.TYPE_STRING,
+                GObject.TYPE_STRING,
+            ],
+        },
         'player-removed': { param_types: [GObject.TYPE_STRING] },
     },
 }, class PlayerRegistry extends GObject.Object {
@@ -28,6 +38,10 @@ export const PlayerRegistry = GObject.registerClass({
         this._pendingRemovals = new Set();
         this._proxyDBus = null;
         this._initialized = false;
+    }
+
+    is_initialized() {
+        return this._initialized;
     }
 
     async initialize() {
@@ -46,9 +60,8 @@ export const PlayerRegistry = GObject.registerClass({
                             reject(error);
                             return;
                         }
-
                         try {
-                            await this._updatePlayerRegistry();
+                            await this._scanPlayers();
                             this._proxyDBus.connectSignal(
                                 'NameOwnerChanged',
                                 this._onNameOwnerChanged.bind(this)
@@ -63,11 +76,10 @@ export const PlayerRegistry = GObject.registerClass({
                 );
             });
         }
-
         return this._initializePromise;
     }
 
-    async _updatePlayerRegistry() {
+    async _scanPlayers() {
         try {
             const [busNames] = await this._proxyDBus.ListNamesAsync();
             const mprisBuses = busNames.filter(name => name.startsWith(MPRIS_PLAYER_PREFIX));
@@ -76,9 +88,9 @@ export const PlayerRegistry = GObject.registerClass({
                 if (this._playerNames.has(busName))
                     continue;
 
-                const humanName = await this.playerName(busName);
+                const humanName = await this.getPlayerName(busName);
                 this._playerNames.set(busName, humanName);
-                this.emit('player-added', busName);
+                this.emit('player-added', busName, humanName);
             }
         } catch (e) {
             logError(e, 'Failed to perform initial DBus player scan');
@@ -100,14 +112,14 @@ export const PlayerRegistry = GObject.registerClass({
 
         if (newOwner && !oldOwner) {
             if (!this._playerNames.has(name)) {
-                this.playerName(name).then(humanName => {
+                this.getPlayerName(name).then(humanName => {
                     if (this._pendingRemovals.has(name)) {
                         this._pendingRemovals.delete(name);
                         return;
                     }
 
                     this._playerNames.set(name, humanName);
-                    this.emit('player-added', name);
+                    this.emit('player-added', name, humanName);
                 }).catch(err => {
                     logError(err, `Failed to handle runtime player registration for ${name}`);
                 });
@@ -149,7 +161,7 @@ export const PlayerRegistry = GObject.registerClass({
         return `${baseName} ${maxNumber + 1}`;
     }
 
-    async playerName(busName) {
+    async getPlayerName(busName) {
         if (!busName)
             return _('Unknown player');
 
@@ -170,18 +182,19 @@ export const PlayerRegistry = GObject.registerClass({
                 || proxy.Identity?.trim()
                 || fallback;
         } catch (e) {
-            logError(e, `[PlayerRegistry] playerName(${busName}) failed`);
+            logError(e, `[PlayerRegistry] getPlayerName(${busName}) failed`);
             return this._generateUnknownPlayerName();
         }
     }
 
     getSelectorList() {
-        return Array.from(this._playerNames.entries()).map(([busName, humanName]) => {
-            return { busName, humanName };
-        });
+        return [...this._playerNames].map(([busName, humanName]) => ({
+            busName,
+            humanName,
+        }));
     }
 
-    async selectPlayerByBus(busName) {
+    async resolve(busName) {
         if (!this._playerNames.has(busName))
             return null;
 
@@ -190,6 +203,7 @@ export const PlayerRegistry = GObject.registerClass({
             return null;
 
         return {
+            busName,
             proxy,
             humanName: this._playerNames.get(busName),
             iconName: this._getIconNameFromProxy(proxy),
@@ -224,4 +238,147 @@ export const PlayerRegistry = GObject.registerClass({
         const app = Shell.AppSystem.get_default().lookup_app(desktopId);
         return app?.get_icon()?.to_string() ?? fallback;
     }
+
+    humanName(busName) {
+        return this._playerNames.get(busName) ?? null;
+    }
+
+    has(busName) {
+        return this._playerNames.has(busName);
+    }
+
+    busNames() {
+        return this._playerNames.keys();
+    }
+
+    entries() {
+        return this._playerNames.entries();
+    }
+
+    values() {
+        return this._playerNames.values();
+    }
+
+    firstBusName() {
+        return this._playerNames.keys().next().value ?? null;
+    }
+
+    size() {
+        return this._playerNames.size;
+    }
 });
+
+export class PlayerSelector {
+    constructor(registry, settings) {
+        this._settings = settings;
+        this._registry = registry;
+        this._selection = {
+            mode: SelectionMode.AUTO,
+
+            currentBusName: null,
+            lastActiveBusName: null,
+
+            preferredBusName:
+                this._settings.get_string('preferred-player'),
+
+            selectedBusName:
+                this._settings.get_string('selected-player'),
+        };
+    }
+
+    async setMode(mode) {
+        if (this._selection.mode === mode)
+            return;
+
+        this._selection.mode = mode;
+
+        await this.select();
+    }
+
+    async setPreferredBusName(busName) {
+        this._settings.set_string('preferred-player', busName);
+        this._selection.preferredBusName = busName;
+
+        if (this._selection.mode === SelectionMode.AUTO)
+            return this.select();
+
+        return null;
+    }
+
+    async setSelectedBusName(busName) {
+        this._settings.set_string('selected-player', busName);
+        this._selection.selectedBusName = busName;
+
+        if (this._selection.mode === SelectionMode.MANUAL)
+            return this.select();
+
+        return null;
+    }
+
+    _getPreferredBusName() {
+        for (const busName of this._getCandidateBusNames()) {
+            if (busName && this._registry.has(busName))
+                return busName;
+        }
+
+        return null;
+    }
+
+    _getCandidateBusNames() {
+        if (this._selection.mode === SelectionMode.AUTO) {
+            return [
+                this._selection.currentBusName,
+                this._selection.preferredBusName,
+                this._selection.lastActiveBusName,
+                this._registry.firstBusName(),
+            ];
+        }
+
+        return [
+            this._selection.selectedBusName,
+        ];
+    }
+
+    _setCurrentBusName(busName) {
+        if (this._selection.currentBusName === busName)
+            return;
+
+        this._selection.currentBusName = busName;
+
+        if (this._selection.mode === SelectionMode.AUTO)
+            this._selection.lastActiveBusName = busName;
+    }
+
+    async select() {
+        const busName = this._getPreferredBusName();
+
+        this._setCurrentBusName(busName);
+
+        return busName
+            ? this._registry.resolve(busName)
+            : null;
+    }
+
+    async selectBusName(busName) {
+        this._selection.selectedBusName = busName;
+        this._settings.set_string('selected-player', busName);
+
+        return this.select();
+    }
+
+    get currentBusName() {
+        return this._selection.currentBusName;
+    }
+
+    get mode() {
+        return this._selection.mode;
+    }
+
+    get selectedBusName() {
+        return this._selection.selectedBusName;
+    }
+
+    get preferredBusName() {
+        return this._selection.preferredBusName;
+    }
+}
