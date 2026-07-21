@@ -11,6 +11,7 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {getMixerControl} from 'resource:///org/gnome/shell/ui/status/volume.js';
 import {OsdProgressWindow} from './osdProgress.js';
 import {PlayerRegistry, PlayerSelector, SelectionMode} from './playerRegistry.js';
+import { VolumeControl } from './volumeControl.js';
 
 import {
     ALLOW_AMPLIFIED_VOLUME_KEY, AUDIO_VOLUME_ICONS, CONTROL_KEYS_LAYOUT,
@@ -61,6 +62,12 @@ export default class MprisPlayerControlExtension extends Extension {
         this._osdWindow = new OsdProgressWindow(monitorIndex, this._settings.get_uint('progress-indicator-width'));
         this._volumeMixerControl = getMixerControl();
         this._playerSelector = new PlayerSelector(this._playerRegistry, this._settings);
+        this._volumeControl = new VolumeControl(
+            this._settings,
+            getMixerControl(),
+            this._osdWindow,
+            this._logger,
+        );
 
         this._initPlayerIndicator();
         this._addPlaybackButtons(this._playbackButtonLayout);
@@ -121,225 +128,225 @@ export default class MprisPlayerControlExtension extends Extension {
         this._indicatorBox.queue_relayout();
     }
 
-    _connectVolumeControl() {
-        this._playerIcon.reactive = true;
+    //_connectVolumeControl() {
+    //    this._playerIcon.reactive = true;
 
-        if (!this._signalRegistry.has('player-icon.scroll-event')) {
-            this._signalRegistry.connect('player-icon.scroll-event', this._playerIcon, 'scroll-event', (_actor, event) => {
-                const direction = event.get_scroll_direction();
-                if (direction === Clutter.ScrollDirection.UP) {
-                    this._adjustStreamVolume(0.25);
-                } else if (direction === Clutter.ScrollDirection.DOWN) {
-                    this._adjustStreamVolume(-0.25);
-                } else {
-                    return Clutter.EVENT_PROPAGATE;
-                }
+    //    if (!this._signalRegistry.has('player-icon.scroll-event')) {
+    //        this._signalRegistry.connect('player-icon.scroll-event', this._playerIcon, 'scroll-event', (_actor, event) => {
+    //            const direction = event.get_scroll_direction();
+    //            if (direction === Clutter.ScrollDirection.UP) {
+    //                this._adjustStreamVolume(0.25);
+    //            } else if (direction === Clutter.ScrollDirection.DOWN) {
+    //                this._adjustStreamVolume(-0.25);
+    //            } else {
+    //                return Clutter.EVENT_PROPAGATE;
+    //            }
 
-                return Clutter.EVENT_STOP;
-            });
-        }
+    //            return Clutter.EVENT_STOP;
+    //        });
+    //    }
 
-        if (!this._signalRegistry.has('player-icon.button-press-event')) {
-            this._signalRegistry.connect('player-icon.button-press-event', this._playerIcon, 'button-press-event', (_actor, event) => {
-                if (event.get_button() !== Clutter.BUTTON_MIDDLE) {
-                    return Clutter.EVENT_PROPAGATE;
-                }
+    //    if (!this._signalRegistry.has('player-icon.button-press-event')) {
+    //        this._signalRegistry.connect('player-icon.button-press-event', this._playerIcon, 'button-press-event', (_actor, event) => {
+    //            if (event.get_button() !== Clutter.BUTTON_MIDDLE) {
+    //                return Clutter.EVENT_PROPAGATE;
+    //            }
 
-                this._applyPreferredVolume();
-                return Clutter.EVENT_STOP;
-            });
-        }
-    }
+    //            this._applyPreferredVolume();
+    //            return Clutter.EVENT_STOP;
+    //        });
+    //    }
+    //}
 
-    _disconnectVolumeControl() {
-        this._playerIcon.reactive = false;
+    //_disconnectVolumeControl() {
+    //    this._playerIcon.reactive = false;
 
-        this._signalRegistry?.disconnect('player-icon.scroll-event');
-        this._controlVolumeHandler = null;
+    //    this._signalRegistry?.disconnect('player-icon.scroll-event');
+    //    this._controlVolumeHandler = null;
 
-        this._signalRegistry?.disconnect('player-icon.button-press-event');
-        this._preferredVolumeHandler = null;
-    }
+    //    this._signalRegistry?.disconnect('player-icon.button-press-event');
+    //    this._preferredVolumeHandler = null;
+    //}
 
-    _adjustStreamVolume(increment) {
-        this._stopPreferredVolumeTransition();
+    //_adjustStreamVolume(increment) {
+    //    this._stopPreferredVolumeTransition();
 
-        const stream = this._getActiveStream();
-        if (!stream) {
-            return;
-        }
+    //    const stream = this._getActiveStream();
+    //    if (!stream) {
+    //        return;
+    //    }
 
-        const activePlayerName = this._getActivePlayerIdentity();
-        const maxVolume = this._getMaxVolume();
+    //    const activePlayerName = this._getActivePlayerIdentity();
+    //    const maxVolume = this._getMaxVolume();
 
-        const step = maxVolume / 30;
-        let newVolume = stream.volume + step * increment;
-        newVolume = Math.round(Math.clamp(newVolume, 0, maxVolume));
+    //    const step = maxVolume / 30;
+    //    let newVolume = stream.volume + step * increment;
+    //    newVolume = Math.round(Math.clamp(newVolume, 0, maxVolume));
 
-        stream.volume = newVolume;
-        stream.push_volume();
+    //    stream.volume = newVolume;
+    //    stream.push_volume();
 
-        this._showVolumeOsd(stream, activePlayerName, maxVolume);
-    }
+    //    this._showVolumeOsd(stream, activePlayerName, maxVolume);
+    //}
 
-    _applyPreferredVolume() {
-        if (this._preferredVolumeTransitionId) {
-            return;
-        }
+    //_applyPreferredVolume() {
+    //    if (this._preferredVolumeTransitionId) {
+    //        return;
+    //    }
 
-        const stream = this._getActiveStream();
-        if (!stream) {
-            return;
-        }
+    //    const stream = this._getActiveStream();
+    //    if (!stream) {
+    //        return;
+    //    }
 
-        const activePlayerName = this._getActivePlayerIdentity();
-        const maxVolume = this._getMaxVolume();
-        const preferredPercent = this._allowAmplified
-            ? Math.clamp(this._preferredVolume, 0, 150)
-            : Math.clamp(this._preferredVolume, 0, 100);
+    //    const activePlayerName = this._getActivePlayerIdentity();
+    //    const maxVolume = this._getMaxVolume();
+    //    const preferredPercent = this._allowAmplified
+    //        ? Math.clamp(this._preferredVolume, 0, 150)
+    //        : Math.clamp(this._preferredVolume, 0, 100);
 
-        const preferredVolume = Math.round((preferredPercent / 100) * this._volumeMixerControl.get_vol_max_norm());
-        const targetVolume = Math.clamp(preferredVolume, 0, maxVolume);
+    //    const preferredVolume = Math.round((preferredPercent / 100) * this._volumeMixerControl.get_vol_max_norm());
+    //    const targetVolume = Math.clamp(preferredVolume, 0, maxVolume);
 
-        if (Math.abs(stream.volume - targetVolume) <= 0) {
-            this._showVolumeOsd(stream, activePlayerName, maxVolume);
-            return;
-        }
+    //    if (Math.abs(stream.volume - targetVolume) <= 0) {
+    //        this._showVolumeOsd(stream, activePlayerName, maxVolume);
+    //        return;
+    //    }
 
-        this._startPreferredVolumeTransition(stream, targetVolume, activePlayerName, maxVolume);
-    }
+    //    this._startPreferredVolumeTransition(stream, targetVolume, activePlayerName, maxVolume);
+    //}
 
-    _startPreferredVolumeTransition(stream, targetVolume, activePlayerName, maxVolume) {
-        const startVolume = stream.volume;
-        const durationMs = this._getPreferredVolumeTransitionDurationMs(startVolume, targetVolume, maxVolume);
-        const startTimeMs = GLib.get_monotonic_time() / 1000;
-        const intervalMs = 25;
+    //_startPreferredVolumeTransition(stream, targetVolume, activePlayerName, maxVolume) {
+    //    const startVolume = stream.volume;
+    //    const durationMs = this._getPreferredVolumeTransitionDurationMs(startVolume, targetVolume, maxVolume);
+    //    const startTimeMs = GLib.get_monotonic_time() / 1000;
+    //    const intervalMs = 25;
 
-        this._preferredVolumeTransitionId = GLib.timeout_add(
-            GLib.PRIORITY_DEFAULT,
-            intervalMs,
-            () => {
-                const elapsedMs = (GLib.get_monotonic_time() / 1000) - startTimeMs;
-                const linearProgress = Math.clamp(elapsedMs / durationMs, 0, 1);
-                const easedProgress = this._computeLogEaseInProgress(linearProgress);
-                const nextVolume = Math.round(startVolume + (targetVolume - startVolume) * easedProgress);
+    //    this._preferredVolumeTransitionId = GLib.timeout_add(
+    //        GLib.PRIORITY_DEFAULT,
+    //        intervalMs,
+    //        () => {
+    //            const elapsedMs = (GLib.get_monotonic_time() / 1000) - startTimeMs;
+    //            const linearProgress = Math.clamp(elapsedMs / durationMs, 0, 1);
+    //            const easedProgress = this._computeLogEaseInProgress(linearProgress);
+    //            const nextVolume = Math.round(startVolume + (targetVolume - startVolume) * easedProgress);
 
-                try {
-                    stream.volume = Math.clamp(nextVolume, 0, maxVolume);
-                    stream.push_volume();
-                } catch (e) {
-                    this._logger.error(e, 'Preferred volume transition failed');
-                    this._stopPreferredVolumeTransition();
-                    return GLib.SOURCE_REMOVE;
-                }
+    //            try {
+    //                stream.volume = Math.clamp(nextVolume, 0, maxVolume);
+    //                stream.push_volume();
+    //            } catch (e) {
+    //                this._logger.error(e, 'Preferred volume transition failed');
+    //                this._stopPreferredVolumeTransition();
+    //                return GLib.SOURCE_REMOVE;
+    //            }
 
-                this._showVolumeOsd(stream, activePlayerName, maxVolume);
+    //            this._showVolumeOsd(stream, activePlayerName, maxVolume);
 
-                if (linearProgress >= 1 || stream.volume === targetVolume) {
-                    stream.volume = targetVolume;
-                    stream.push_volume();
-                    this._showVolumeOsd(stream, activePlayerName, maxVolume);
-                    this._stopPreferredVolumeTransition();
-                    return GLib.SOURCE_REMOVE;
-                }
+    //            if (linearProgress >= 1 || stream.volume === targetVolume) {
+    //                stream.volume = targetVolume;
+    //                stream.push_volume();
+    //                this._showVolumeOsd(stream, activePlayerName, maxVolume);
+    //                this._stopPreferredVolumeTransition();
+    //                return GLib.SOURCE_REMOVE;
+    //            }
 
-                return GLib.SOURCE_CONTINUE;
-            }
-        );
+    //            return GLib.SOURCE_CONTINUE;
+    //        }
+    //    );
 
-        GLib.Source.set_name_by_id(
-            this._preferredVolumeTransitionId,
-            '[mpris-player-control] preferred volume transition'
-        );
-    }
+    //    GLib.Source.set_name_by_id(
+    //        this._preferredVolumeTransitionId,
+    //        '[mpris-player-control] preferred volume transition'
+    //    );
+    //}
 
-    _getPreferredVolumeTransitionDurationMs(startVolume, targetVolume, maxVolume) {
-        const diffRatio = Math.abs(targetVolume - startVolume) / Math.max(maxVolume, 1);
-        const baseDurationMs = diffRatio <= 0.2
-            ? 500
-            : diffRatio <= 0.5
-                ? 1000
-                : 1500;
+    //_getPreferredVolumeTransitionDurationMs(startVolume, targetVolume, maxVolume) {
+    //    const diffRatio = Math.abs(targetVolume - startVolume) / Math.max(maxVolume, 1);
+    //    const baseDurationMs = diffRatio <= 0.2
+    //        ? 500
+    //        : diffRatio <= 0.5
+    //            ? 1000
+    //            : 1500;
 
-        const durationScale = Math.clamp(this._preferredVolumeTransitionDurationScale, 50, 200) / 100;
-        return Math.round(baseDurationMs * durationScale);
-    }
+    //    const durationScale = Math.clamp(this._preferredVolumeTransitionDurationScale, 50, 200) / 100;
+    //    return Math.round(baseDurationMs * durationScale);
+    //}
 
-    _computeLogEaseInProgress(progress) {
-        if (progress <= 0)
-            return 0;
-        if (progress >= 1)
-            return 1;
+    //_computeLogEaseInProgress(progress) {
+    //    if (progress <= 0)
+    //        return 0;
+    //    if (progress >= 1)
+    //        return 1;
 
-        const rate = Math.clamp(this._preferredVolumeTransitionRate, 2, 30);
-        const logBase = Math.log(rate);
+    //    const rate = Math.clamp(this._preferredVolumeTransitionRate, 2, 30);
+    //    const logBase = Math.log(rate);
 
-        if (logBase === 0)
-            return progress;
+    //    if (logBase === 0)
+    //        return progress;
 
-        return 1 - (Math.log(1 + (rate - 1) * (1 - progress)) / logBase);
-    }
+    //    return 1 - (Math.log(1 + (rate - 1) * (1 - progress)) / logBase);
+    //}
 
-    _stopPreferredVolumeTransition() {
-        if (!this._preferredVolumeTransitionId)
-            return;
+    //_stopPreferredVolumeTransition() {
+    //    if (!this._preferredVolumeTransitionId)
+    //        return;
 
-        GLib.source_remove(this._preferredVolumeTransitionId);
-        this._preferredVolumeTransitionId = 0;
-    }
+    //    GLib.source_remove(this._preferredVolumeTransitionId);
+    //    this._preferredVolumeTransitionId = 0;
+    //}
 
-    _getActivePlayerIdentity() {
-        return this._mprisProxy?.Identity ?? 'System Volume (Global)';
-    }
+    //_getActivePlayerIdentity() {
+    //    return this._mprisProxy?.Identity ?? 'System Volume (Global)';
+    //}
 
-    _getActiveStream() {
-        if (this._mprisProxy === null) {
-            return null;
-        }
+    //_getActiveStream() {
+    //    if (this._mprisProxy === null) {
+    //        return null;
+    //    }
 
-        const activePlayerName = this._getActivePlayerIdentity();
-        const streamList = this._volumeMixerControl.get_streams().filter(stream =>
-            stream.get_name() === activePlayerName
-        );
+    //    const activePlayerName = this._getActivePlayerIdentity();
+    //    const streamList = this._volumeMixerControl.get_streams().filter(stream =>
+    //        stream.get_name() === activePlayerName
+    //    );
 
-        return streamList.length === 0
-            ? this._volumeMixerControl.get_default_sink()
-            : streamList[0];
-    }
+    //    return streamList.length === 0
+    //        ? this._volumeMixerControl.get_default_sink()
+    //        : streamList[0];
+    //}
 
-    _getMaxVolume() {
-        return this._allowAmplified
-            ? this._volumeMixerControl.get_vol_max_amplified()
-            : this._volumeMixerControl.get_vol_max_norm();
-    }
+    //_getMaxVolume() {
+    //    return this._allowAmplified
+    //        ? this._volumeMixerControl.get_vol_max_amplified()
+    //        : this._volumeMixerControl.get_vol_max_norm();
+    //}
 
-    _showVolumeOsd(stream, activePlayerName, maxVolume) {
-        if (!stream) {
-            return;
-        }
+    //_showVolumeOsd(stream, activePlayerName, maxVolume) {
+    //    if (!stream) {
+    //        return;
+    //    }
 
-        const gicon = new Gio.ThemedIcon(
-            {
-                name: AUDIO_VOLUME_ICONS[getVolumeIconIndex(
-                        stream,
-                        this._volumeMixerControl.get_vol_max_norm(),
-                    )
-                ]
-            }
-        );
+    //    const gicon = new Gio.ThemedIcon(
+    //        {
+    //            name: AUDIO_VOLUME_ICONS[getVolumeIconIndex(
+    //                    stream,
+    //                    this._volumeMixerControl.get_vol_max_norm(),
+    //                )
+    //            ]
+    //        }
+    //    );
 
-        const maxLevel = maxVolume / this._volumeMixerControl.get_vol_max_norm();
-        this._showAll(
-            gicon, activePlayerName,
-            stream.volume / this._volumeMixerControl.get_vol_max_norm(),
-            maxLevel,
-        );
-    }
+    //    const maxLevel = maxVolume / this._volumeMixerControl.get_vol_max_norm();
+    //    this._showAll(
+    //        gicon, activePlayerName,
+    //        stream.volume / this._volumeMixerControl.get_vol_max_norm(),
+    //        maxLevel,
+    //    );
+    //}
 
-    _showAll(icon, label, level, maxLevel) {
-        for (let i = 0; i < Main.osdWindowManager._osdWindows.length; i++)
-            Main.osdWindowManager._showOsdWindow(i, icon, label, level, maxLevel);
-    }
+    //_showAll(icon, label, level, maxLevel) {
+    //    for (let i = 0; i < Main.osdWindowManager._osdWindows.length; i++)
+    //        Main.osdWindowManager._showOsdWindow(i, icon, label, level, maxLevel);
+    //}
 
     _showTrackProgressOsd(prefix, suffix, positionUS, totalUS) {
         const progress = totalUS > 0
@@ -571,10 +578,10 @@ export default class MprisPlayerControlExtension extends Extension {
                 this._playerRegistry,
                 'player-removed',
                 (_registry, _busName) => {
-                    if (this._playerSelector.currentBusName === busName)
-                        this._playerSelector._selection.currentBusName = null;
-
-                    void this._syncSelectedPlayer();
+                    //void this._syncSelectedPlayer();
+                        void this._syncSelectedPlayer().catch(e => {
+        this._logger.error(e, 'could not synchronize selected player');
+    });
                 },
             );
 
@@ -701,10 +708,13 @@ export default class MprisPlayerControlExtension extends Extension {
             await this._dbusProperties(busName);
 
             this._mprisProxy = selectedPlayer.proxy;
+            this._volumeControl.setActiveProxy(this._mprisProxy);
 
             //await this._applyShufflePreference();
             void this._syncPlayerShuffle();
-            this._connectVolumeControl();
+            //this._connectVolumeControl();
+            this._volumeControl.connectVolumeControl(this._playerIcon, this._signalRegistry);
+
             this._connectSeekControlBox();
             this._updatePlayerIcon(selectedPlayer.iconName);
 
@@ -1044,7 +1054,8 @@ export default class MprisPlayerControlExtension extends Extension {
             
         this._removePlayerAppIcon();
         this._disconnectPlayerProperties();
-        this._disconnectVolumeControl();
+        //this._disconnectVolumeControl();
+        this._volumeControl.disconnectVolumeControl(this._playerIcon, this._signalRegistry);
         this._disconnectSeekControlBox();
         this._dbusProxyProperties = null;
         this._mprisProxy = null;
@@ -1142,10 +1153,10 @@ export default class MprisPlayerControlExtension extends Extension {
         this._preferredVolumeTransitionDurationScale = this._settings.get_uint('preferred-volume-transition-duration-scale');
         this._showProgressIndicator = this._settings.get_boolean('show-progress-indicator');
 
-        this._soundSettings = new Gio.Settings({
-            schema_id: 'org.gnome.desktop.sound',
-        });
-        this._allowAmplified = this._soundSettings.get_boolean(ALLOW_AMPLIFIED_VOLUME_KEY);
+        //this._soundSettings = new Gio.Settings({
+        //    schema_id: 'org.gnome.desktop.sound',
+        //});
+        //this._allowAmplified = this._soundSettings.get_boolean(ALLOW_AMPLIFIED_VOLUME_KEY);
 
         if (!Object.keys(CONTROL_KEYS_LAYOUT).includes(this._playbackButtonLayout)) {
             this._playbackButtonLayout = 'Standard';
@@ -1206,12 +1217,12 @@ export default class MprisPlayerControlExtension extends Extension {
             this
         );
         
-        this._soundSettings.connectObject(
-            `changed::${ALLOW_AMPLIFIED_VOLUME_KEY}`, () => {
-                this._allowAmplified = this._soundSettings.get_boolean(ALLOW_AMPLIFIED_VOLUME_KEY);
-            },
-            this
-        );
+        //this._soundSettings.connectObject(
+        //    `changed::${ALLOW_AMPLIFIED_VOLUME_KEY}`, () => {
+        //        this._allowAmplified = this._soundSettings.get_boolean(ALLOW_AMPLIFIED_VOLUME_KEY);
+        //    },
+        //    this
+        //);
 
         this._indicator.connectObject('button-press-event', this._onButtonPressed.bind(this), this);
     }
@@ -1227,7 +1238,9 @@ export default class MprisPlayerControlExtension extends Extension {
 
         this._dbusProxyHandler = null;
 
-        this._disconnectVolumeControl();
+        //this._disconnectVolumeControl();
+        this._volumeControl.disconnectVolumeControl(this._playerIcon, this._signalRegistry);
+
         this._disconnectPlaybackButtons(Object.keys(this._controlButtonsHandlers));
         this._disconnectSeekControlBox();
         this._disconnectPlayerProperties();
