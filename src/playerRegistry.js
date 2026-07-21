@@ -272,71 +272,81 @@ export class PlayerSelector {
     constructor(registry, settings) {
         this._settings = settings;
         this._registry = registry;
-        this._selection = {
-            mode: SelectionMode.AUTO,
+        const mode = this._settings.get_boolean('auto-select')
+            ? SelectionMode.AUTO
+            : SelectionMode.MANUAL;
 
+        this._selection = {
+            mode,
             currentBusName: null,
             lastActiveBusName: null,
-
-            preferredBusName:
-                this._settings.get_string('preferred-player'),
-
-            selectedBusName:
-                this._settings.get_string('selected-player'),
+            preferredBusName: this._settings.get_string('preferred-player'),
+            selectedBusName: this._settings.get_string('selected-player'),
         };
     }
 
-    async setMode(mode) {
+    async select() {
+        let busName = null;
+
+        if (this._selection.mode === SelectionMode.AUTO) {
+            busName = this._getPreferredBusName();
+        } else if (this._registry.has(this._selection.selectedBusName)) {
+            busName = this._selection.selectedBusName;
+        }
+
+        this._setCurrentBusName(busName);
+
+        //log('[###############################]'); 
+        //log(`select(): mode=${this._selection.mode}`);
+        //log(`preferred=${this._selection.preferredBusName}`);
+        //log(`selected=${this._selection.selectedBusName}`);
+        //log(`current=${this._selection.currentBusName}`);
+        //log(`result=${busName}`);
+        //log('[###############################]'); 
+
+        return busName
+            ? this._registry.resolve(busName)
+            : null;
+    }
+
+    setByModeBusName(busName) {
+        if (this._selection.mode === SelectionMode.AUTO)
+            this._setPreferredBusName(busName);
+        else
+            this._setSelectedBusName(busName);
+    }
+
+    setModeBool(bool) {
+        const mode = bool ? SelectionMode.AUTO : SelectionMode.MANUAL;
+
         if (this._selection.mode === mode)
             return;
 
         this._selection.mode = mode;
-
-        await this.select();
     }
 
-    async setPreferredBusName(busName) {
+    _setPreferredBusName(busName) {
+        if (!busName)
+             return;
+
         this._settings.set_string('preferred-player', busName);
         this._selection.preferredBusName = busName;
 
-        if (this._selection.mode === SelectionMode.AUTO)
-            return this.select();
-
-        return null;
     }
 
-    async setSelectedBusName(busName) {
-        this._settings.set_string('selected-player', busName);
+    _setSelectedBusName(busName) {
+        if (!busName)
+             return;
+
         this._selection.selectedBusName = busName;
-
-        if (this._selection.mode === SelectionMode.MANUAL)
-            return this.select();
-
-        return null;
+        this._settings.set_string('selected-player', busName);
     }
 
-    _getPreferredBusName() {
-        for (const busName of this._getCandidateBusNames()) {
-            if (busName && this._registry.has(busName))
-                return busName;
-        }
+    _setMode(mode) {
+        if (this._selection.mode === mode)
+            return;
 
-        return null;
-    }
-
-    _getCandidateBusNames() {
-        if (this._selection.mode === SelectionMode.AUTO) {
-            return [
-                this._selection.currentBusName,
-                this._selection.preferredBusName,
-                this._selection.lastActiveBusName,
-                this._registry.firstBusName(),
-            ];
-        }
-
-        return [
-            this._selection.selectedBusName,
-        ];
+        this._selection.mode = mode;
     }
 
     _setCurrentBusName(busName) {
@@ -349,21 +359,22 @@ export class PlayerSelector {
             this._selection.lastActiveBusName = busName;
     }
 
-    async select() {
-        const busName = this._getPreferredBusName();
+    _getPreferredBusName() {
+        for (const busName of this._getCandidateBusNames()) {
+            if (busName && this._registry.has(busName))
+                return busName;
+        }
 
-        this._setCurrentBusName(busName);
-
-        return busName
-            ? this._registry.resolve(busName)
-            : null;
+        return null;
     }
 
-    async selectBusName(busName) {
-        this._selection.selectedBusName = busName;
-        this._settings.set_string('selected-player', busName);
-
-        return this.select();
+    _getCandidateBusNames() {
+        return [
+            this._selection.currentBusName,
+            this._selection.preferredBusName,
+            this._selection.lastActiveBusName,
+            this._registry.firstBusName(),
+        ];
     }
 
     get currentBusName() {

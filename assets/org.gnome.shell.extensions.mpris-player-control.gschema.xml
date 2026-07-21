@@ -88,8 +88,11 @@
         <key name="auto-select" type="b">
             <default>true</default>
         </key>
-        <key name="active-player-name" type="s">
+        <key name="selected-player" type="s">
             <default>""</default>
+        </key>
+        <key name="preferred-player" type="s">
+            <default>"org.mpris.MediaPlayer2.mpv"</default>
         </key>
         <key name="shuffle" type="b">
             <default>false</default>

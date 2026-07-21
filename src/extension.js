@@ -2,7 +2,6 @@ import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Pango from "gi://Pango";
-import Shell from 'gi://Shell';
 import St from 'gi://St';
 
 import {Extension, gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
@@ -11,13 +10,13 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {getMixerControl} from 'resource:///org/gnome/shell/ui/status/volume.js';
 import {OsdProgressWindow} from './osdProgress.js';
-import {PlayerRegistry} from './playerRegistry.js';
+import {PlayerRegistry, PlayerSelector, SelectionMode} from './playerRegistry.js';
 
 import {
     ALLOW_AMPLIFIED_VOLUME_KEY, AUDIO_VOLUME_ICONS, CONTROL_KEYS_LAYOUT,
     FREEDESKTOP_DBUS_PROPERTIES_IFACE_XML, MPRIS_OBJECT_PATH,
-    MPRIS_PLAYER_IFACE_XML, TRIPLE_CONTROL_KEYS,
-    IndicatorFlexibility, DbusProxy, DbusProxyProperties, MprisPlayerProxy,
+    TRIPLE_CONTROL_KEYS, IndicatorFlexibility,
+    DbusProxyProperties, MprisPlayerProxy,
 } from './constants.js';
 import {createLogger} from './infrastructure/Logger.js';
 import {SignalRegistry} from './infrastructure/SignalRegistry.js';
@@ -27,7 +26,6 @@ export default class MprisPlayerControlExtension extends Extension {
         this._logger = createLogger('mpris-player-control');
         this._signalRegistry = new SignalRegistry();
         this._playerRegistry = new PlayerRegistry();
-        this._playerRegistryReady = false;
 
         this._indicator = new PanelMenu.Button(0.5, this.metadata.name, false);
         this._indicator?._clickGesture?.set_enabled(false);
@@ -36,10 +34,9 @@ export default class MprisPlayerControlExtension extends Extension {
 
         this._trackLength = 0;
         this._currentTrackTitle = null;
-        this._activePlayerIndex = 0;
-        this._mprisPlayerNames = [];
-        this._listPlayerNames = {};
         this._mprisPlayer = null;
+        this._mprisProxy = null;
+        this._playerSelectionToken = 0;
 
         this._dbusProxyHandler = null;
         this._playerPropertiesHandler = null;
@@ -63,6 +60,7 @@ export default class MprisPlayerControlExtension extends Extension {
         const monitorIndex = global.display.get_current_monitor();
         this._osdWindow = new OsdProgressWindow(monitorIndex, this._settings.get_uint('progress-indicator-width'));
         this._volumeMixerControl = getMixerControl();
+        this._playerSelector = new PlayerSelector(this._playerRegistry, this._settings);
 
         this._initPlayerIndicator();
         this._addPlaybackButtons(this._playbackButtonLayout);
@@ -156,10 +154,10 @@ export default class MprisPlayerControlExtension extends Extension {
     _disconnectVolumeControl() {
         this._playerIcon.reactive = false;
 
-        this._signalRegistry.disconnect('player-icon.scroll-event');
-        this._signalRegistry.disconnect('player-icon.button-press-event');
-
+        this._signalRegistry?.disconnect('player-icon.scroll-event');
         this._controlVolumeHandler = null;
+
+        this._signalRegistry?.disconnect('player-icon.button-press-event');
         this._preferredVolumeHandler = null;
     }
 
@@ -369,16 +367,10 @@ export default class MprisPlayerControlExtension extends Extension {
         this._showTrackProgressOsd(prefix, suffix, currentUS, totalUS);
     }
 
-    _selectPlayer(index) {
-        if (this._mprisPlayer) {
-            this._removePlayerProxy(this._mprisPlayer.get_name());
-        }
+    async _syncSelectedPlayer() {
+        const selectedPlayer = await this._playerSelector.select();
 
-        this._addPlayerProxy(index);
-
-        if (this._settings.get_boolean("auto-select")) {
-            this._activePlayerIndex = 0;
-        }
+        await this._replaceActivePlayer(selectedPlayer);
     }
 
     _onButtonPressed(actor, event) {
@@ -389,7 +381,7 @@ export default class MprisPlayerControlExtension extends Extension {
         }
 
         if (button == Clutter.BUTTON_SECONDARY) {
-            const activePlayerName = this._mprisPlayer?.get_name();
+            const activePlayerName = this._playerSelector?.currentBusName ?? this._mprisPlayer?.get_name();
             const selectorList = this._playerRegistry?.getSelectorList?.() ?? [];
 
             if (selectorList.length === 0) {
@@ -399,19 +391,10 @@ export default class MprisPlayerControlExtension extends Extension {
                 this._indicator.menu.addMenuItem(emptyItem);
             } else {
                 for (const {busName: player_id, humanName: player_name} of selectorList) {
-                    const label = (typeof player_name === 'string' && player_name.trim())
-                        ? player_name.trim()
-                        : (player_id?.split('.').pop()?.trim() || _('Unknown player'));
-                    const item = new PopupMenu.PopupMenuItem(label);
-                    item.connect("activate", () => {
-                        this._activePlayerIndex = this._getActivePlayerIndex(player_id);
-                        if (this._activePlayerIndex === null)
-                            return;
-
-                        this._selectPlayer(this._activePlayerIndex);
-
-                        this._activePlayerName = player_id;
-                        this._settings.set_string('active-player-name', player_id);
+                    const item = new PopupMenu.PopupMenuItem(player_name);
+                    item.connect("activate", async () => {
+                        this._playerSelector.setByModeBusName(player_id);
+                        await this._syncSelectedPlayer();
                     });
 
                     if (activePlayerName === player_id)
@@ -429,14 +412,12 @@ export default class MprisPlayerControlExtension extends Extension {
 
             selectMenuItem.connect('toggled', (item, state) => {
                 this._settings.set_boolean('auto-select', state);
-
-                if (this._mprisPlayer) {
-                    return;
-                }
-                this._addPlayerProxy(this._activePlayerIndex);
+                this._playerSelector.setModeBool(state);
+                this._syncSelectedPlayer();
             });
 
             this._indicator.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+
             const shuffleMenuItem = new PopupMenu.PopupSwitchMenuItem(_('Shuffle mode'), false, { });
             const shuffleInfoMenuItem = new PopupMenu.PopupMenuItem('', {
                 reactive: false,
@@ -571,163 +552,74 @@ export default class MprisPlayerControlExtension extends Extension {
         Main.panel.addToStatusArea(this.uuid, this._indicator);
     }
 
-    _getActivePlayerIndex(activePlayerName) {
-        const index = this._mprisPlayerNames?.indexOf(activePlayerName);
-        return index >= 0 ? index : null;
-    }
-
     async _initPlayerRegistry() {
+        await this._playerRegistry.initialize();
+        await this._syncSelectedPlayer();
+
         try {
             this._signalRegistry.connect(
                 'player-registry.player-added',
                 this._playerRegistry,
                 'player-added',
-                (_registry, busName) => this._onPlayerRegistryAdded(busName),
+                (_registry, _busName) => {
+                    void this._syncSelectedPlayer();
+                },
             );
 
             this._signalRegistry.connect(
                 'player-registry.player-removed',
                 this._playerRegistry,
                 'player-removed',
-                (_registry, busName) => this._onPlayerRegistryRemoved(busName),
+                (_registry, _busName) => {
+                    if (this._playerSelector.currentBusName === busName)
+                        this._playerSelector._selection.currentBusName = null;
+
+                    void this._syncSelectedPlayer();
+                },
             );
-
-            await this._playerRegistry.initialize();
-
-            this._syncPlayerRegistryState();
-            this._playerRegistryReady = true;
-
-            const auto = this._settings.get_boolean("auto-select");
-
-            this._activePlayerIndex = auto
-                ? 0
-                : this._getActivePlayerIndex(this._activePlayerName);
-
-            if (this._activePlayerIndex === null)
-                return;
-
-            this._addPlayerProxy(this._activePlayerIndex);
 
         } catch (e) {
             this._logger.error(e, 'could not initialize MPRIS player');
         }
     }
 
-    _syncPlayerRegistryState() {
-        const selectorList = this._playerRegistry?.getSelectorList?.() ?? [];
-        this._mprisPlayerNames = selectorList.map(({busName}) => busName);
-        this._listPlayerNames = Object.fromEntries(
-            selectorList.map(({busName, humanName}) => [busName, humanName])
-        );
-
-        this._settings.set_value(
-            'list-player-names',
-            GLib.Variant.new('a{ss}', this._listPlayerNames),
-        );
-    }
-
-    _onPlayerRegistryAdded(busName) {
-        if (this._mprisPlayerNames.includes(busName)) {
-            return;
-        }
-
-        this._mprisPlayerNames.push(busName);
-        this._syncPlayerRegistryState();
-
-        if (this._playerRegistryReady && this._settings.get_boolean('auto-select') && this._mprisPlayer === null) {
-            this._activePlayerIndex = 0;
-            this._addPlayerProxy(this._activePlayerIndex);
-        }
-    }
-
-    _onPlayerRegistryRemoved(busName) {
-        const index = this._getActivePlayerIndex(busName);
-        if (index === null) {
-            this._syncPlayerRegistryState();
-            return;
-        }
-
-        this._mprisPlayerNames.splice(index, 1);
-        delete this._listPlayerNames[busName];
-        this._syncPlayerRegistryState();
-
-        if (this._mprisPlayer?.get_name() === busName) {
-            this._removePlayerProxy(null);
-            this._activePlayerIndex = 0;
-
-            if (this._settings.get_boolean('auto-select')) {
-                this._addPlayerProxy(this._activePlayerIndex);
-            }
-        }
-    }
-
-    async _getPlayerShuffle(logFailure = true) {
+    async _getPlayerShuffleState() {
         try {
-            if (!this._dbusProxyProperties)
-                return null;
-
-            const [variant] = await this._dbusProxyProperties.GetAsync(
-                'org.mpris.MediaPlayer2.Player',
-                'Shuffle',
-            );
-
-            const value = variant?.deepUnpack?.();
-
-            return typeof value === 'boolean'
-                ? value
-                : null;
-
-        } catch (e) {
-            if (logFailure)
-                this._logger.error(e, 'property missing or player does not support shuffle');
-
+            return this._mprisPlayer.Shuffle;
+        } catch {
             return null;
         }
     }
 
-    async _setPlayerShuffle(state, logFailure = true) {
-        try {
-            if (!this._dbusProxyProperties)
-                return false;
-
-            await this._dbusProxyProperties.SetAsync(
-                'org.mpris.MediaPlayer2.Player',
-                'Shuffle',
-                new GLib.Variant('b', state),
-            );
-
-            return true;
-        } catch (e) {
-            if (logFailure)
-                this._logger.error(e, 'could not set player shuffle');
-
-            return false;
-        }
-    }
-
-    async _applyShufflePreference() {
-        const desiredState = this._settings.get_boolean('shuffle');
-        const currentState = await this._getPlayerShuffle(false);
+    async _syncPlayerShuffle() {
+        const currentState = await this._getPlayerShuffleState();
 
         if (currentState === null)
             return false;
 
+        const desiredState = this._settings.get_boolean('shuffle');
+
         if (currentState === desiredState)
             return true;
 
-        return this._setPlayerShuffle(desiredState, false);
+        try {
+            this._mprisPlayer.Shuffle = desiredState;
+            return true;
+        } catch {
+            return false;
+        }
     }
 
     async _updateShuffleAvailabilityHint(infoItem) {
         if (!infoItem)
             return;
 
-        if (!this._mprisPlayer || !this._dbusProxyProperties) {
+        if (!this._mprisPlayer) {
             infoItem.visible = false;
             return;
         }
 
-        const supportsShuffle = await this._getPlayerShuffle(false) !== null;
+        const supportsShuffle = await this._getPlayerShuffleState() !== null;
 
         if (!supportsShuffle) {
             infoItem.label.set_text(
@@ -776,39 +668,45 @@ export default class MprisPlayerControlExtension extends Extension {
             : 0;
     }
 
-    async _addPlayerProxy(mprisPlayerIndex) {
-        if (mprisPlayerIndex < 0 || this._mprisPlayerNames.length == 0) {
+    async _replaceActivePlayer(selectedPlayer) {
+        if (!selectedPlayer) {
+            if (this._mprisPlayer)
+                this._removePlayerProxy(null);
+
+            this._mprisProxy = null;
             return;
         }
 
         try {
-            if (this._mprisPlayer) {
-                this._disconnectPlayerProperties();
+            const busName = selectedPlayer.busName;
+
+            if (!busName || this._mprisPlayer?.get_name() === busName) {
+                log('[###########################################]');
+                log(`Bus name: ${busName}`);
+                log('[###########################################]');
+                return;
             }
 
-            const selectedPlayer = await this._playerRegistry.selectPlayerByBus(
-                this._mprisPlayerNames[mprisPlayerIndex]
-            );
-
-            if (!selectedPlayer) {
-                return;
+            if (this._mprisPlayer) {
+                this._removePlayerProxy(this._mprisPlayer.get_name());
             }
 
             this._mprisPlayer = await new MprisPlayerProxy(
                 Gio.DBus.session,
-                this._mprisPlayerNames[mprisPlayerIndex],
+                busName,
                 MPRIS_OBJECT_PATH
             );
             this._connectPlayerProperties();
 
-            await this._dbusProperties(this._mprisPlayerNames[mprisPlayerIndex]);
+            await this._dbusProperties(busName);
 
             this._mprisProxy = selectedPlayer.proxy;
 
-            await this._applyShufflePreference();
+            //await this._applyShufflePreference();
+            void this._syncPlayerShuffle();
             this._connectVolumeControl();
             this._connectSeekControlBox();
-            this._updatePlayerIcon();
+            this._updatePlayerIcon(selectedPlayer.iconName);
 
             const metadata = {};
             for (const property in this._mprisPlayer.Metadata) {
@@ -819,7 +717,7 @@ export default class MprisPlayerControlExtension extends Extension {
             this._statusButtonManager(this._mprisPlayer.PlaybackStatus);
 
         } catch (e) {
-            this._logger.error(e, `could not add proxy player ${this._mprisPlayerNames}`);
+            this._logger.error(e, 'could not replace active player proxy');
         }
     }
     
@@ -846,13 +744,18 @@ export default class MprisPlayerControlExtension extends Extension {
         }
     }
 
-    _updatePlayerIcon() {
-        const desktopEntry = this._mprisProxy?.DesktopEntry;
-        const app = desktopEntry
-            ? Shell.AppSystem.get_default().lookup_app(`${desktopEntry}.desktop`)
-            : null;
+    _updatePlayerIcon(iconName) {
+        let gicon = null;
 
-        this._playerIcon.set_gicon(app?.get_icon() ?? null);
+        if (typeof iconName === 'string' && iconName.length > 0) {
+            try {
+                gicon = Gio.Icon.new_for_string(iconName);
+            } catch (_e) {
+                gicon = new Gio.ThemedIcon({name: iconName});
+            }
+        }
+
+        this._playerIcon.set_gicon(gicon);
         this._playerIcon.remove_style_pseudo_class('insensitive');
     }
 
@@ -1144,6 +1047,7 @@ export default class MprisPlayerControlExtension extends Extension {
         this._disconnectVolumeControl();
         this._disconnectSeekControlBox();
         this._dbusProxyProperties = null;
+        this._mprisProxy = null;
         this._currentTrackTitle = null;
         this._updateIndicatorFlexibility();
         this._mprisPlayer = null;
@@ -1191,7 +1095,7 @@ export default class MprisPlayerControlExtension extends Extension {
     }
 
     _disconnectPlayerProperties() {
-        this._signalRegistry.disconnect('player.g-properties-changed');
+        this._signalRegistry?.disconnect('player.g-properties-changed');
         this._playerPropertiesHandler = null;
     }
 
@@ -1231,7 +1135,6 @@ export default class MprisPlayerControlExtension extends Extension {
         this._playbackButtonLayout = this._settings.get_string('playback-icons-layout');
         this._titleWidth = this._settings.get_uint('set-title-width');
         this._flexibility = this._settings.get_uint('indicator-flexibility');
-        this._activePlayerName = this._settings.get_string('active-player-name');
         this._mprisPlayerSeekOffset = this._settings.get_uint('seek-offset');
         this._mprisPlayerSeek = this._settings.get_boolean('enable-seek');
         this._preferredVolume = this._settings.get_uint('preferred-volume');
@@ -1297,7 +1200,8 @@ export default class MprisPlayerControlExtension extends Extension {
                 this._showProgressIndicator = settings.get_boolean(key);
             },
             'changed::shuffle', (settings, key) => {
-                void this._applyShufflePreference();
+                //void this._applyShufflePreference();
+                void this._syncPlayerShuffle();
             },
             this
         );
@@ -1321,16 +1225,17 @@ export default class MprisPlayerControlExtension extends Extension {
         this._soundSettings?.disconnectObject(this);
         this._soundSettings = null;
 
-        this._signalRegistry?.clear();
-        this._signalRegistry = null;
         this._dbusProxyHandler = null;
 
         this._disconnectVolumeControl();
         this._disconnectPlaybackButtons(Object.keys(this._controlButtonsHandlers));
         this._disconnectSeekControlBox();
         this._disconnectPlayerProperties();
+        this._signalRegistry?.clear();
+        this._signalRegistry = null;
 
-        this._mprisPlayerNames = null;
+        this._playerSelector = null;
+        this._selectorSettings = null;
 
         this._indicator?.disconnectObject(this);
         this._indicator?.destroy();
@@ -1364,3 +1269,77 @@ function getVolumeIconIndex(stream, maxVolume) {
 
     return Math.clamp(Math.ceil(3 * volume / maxVolume), 1, AUDIO_VOLUME_ICONS.length - 1);
 }
+
+    //async _getPlayerShuffle(logFailure = true) {
+    //    try {
+    //        if (!this._dbusProxyProperties)
+    //            return null;
+
+    //        const [variant] = await this._dbusProxyProperties.GetAsync(
+    //            'org.mpris.MediaPlayer2.Player',
+    //            'Shuffle',
+    //        );
+
+    //        const value = variant?.deepUnpack?.();
+
+    //        return typeof value === 'boolean'
+    //            ? value
+    //            : null;
+
+    //    } catch (e) {
+    //        if (logFailure)
+    //            this._logger.error(e, 'property missing or player does not support shuffle');
+
+    //        return null;
+    //    }
+    //}
+
+    //async _syncPlayerShuffle() {
+    //    const shuffle = this._mprisPlayer?.Shuffle ?? false;
+    //    if (shuffle === false)
+    //        return shuffle;
+
+    //    const desiredState = this._settings.get_boolean('shuffle');
+
+    //    if (this._mprisPlayer.Shuffle === desiredState)
+    //        return true;
+
+    //    this._mprisPlayer.Shuffle = desiredState;
+
+    //    return true;
+    //}
+
+    //async _setPlayerShuffle(state, logFailure = true) {
+    //    try {
+    //        if (!this._dbusProxyProperties)
+    //            return false;
+
+    //        await this._dbusProxyProperties.SetAsync(
+    //            'org.mpris.MediaPlayer2.Player',
+    //            'Shuffle',
+    //            new GLib.Variant('b', state),
+    //        );
+
+    //        return true;
+    //    } catch (e) {
+    //        if (logFailure)
+    //            this._logger.error(e, 'could not set player shuffle');
+
+    //        return false;
+    //    }
+    //}
+
+    //async _applyShufflePreference() {
+    //    const desiredState = this._settings.get_boolean('shuffle');
+    //    const currentState = await this._getPlayerShuffle(false);
+    //    const currentState = this._mprisPlayer.Shuffle;
+
+    //    if (currentState === null)
+    //        return false;
+
+    //    if (currentState === desiredState)
+    //        return true;
+
+    //    return this._setPlayerShuffle(desiredState, false);
+    //    this._mprisPlayer.Shuffle = desiredState; 
+    //}
