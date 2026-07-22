@@ -570,7 +570,7 @@ export default class MprisPlayerControlExtension extends Extension {
                 'player-registry.player-removed',
                 this._playerRegistry,
                 'player-removed',
-                (_registry, _busName) => {
+                (_registry, busName) => {
                     if (this._playerSelector.currentBusName === busName)
                         this._playerSelector._selection.currentBusName = null;
 
