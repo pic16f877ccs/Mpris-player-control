@@ -1,14 +1,16 @@
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+
+import {getMixerControl} from 'resource:///org/gnome/shell/ui/status/volume.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+
 import { ALLOW_AMPLIFIED_VOLUME_KEY, AUDIO_VOLUME_ICONS } from './constants.js';
 
 export class VolumeControl {
-    constructor(settings, mixerControl, osdWindow, logger) {
+    constructor(settings, logger) {
         this._settings = settings;
-        this._volumeMixerControl = mixerControl;
-        this._osdWindow = osdWindow;
+        this._volumeMixerControl = getMixerControl();
         this._logger = logger;
 
         this._preferredVolumeTransitionId = 0;
@@ -19,15 +21,9 @@ export class VolumeControl {
 
         this._allowAmplified = this._soundSettings.get_boolean(ALLOW_AMPLIFIED_VOLUME_KEY);
 
-        this._preferredVolume = this._settings.get_uint('preferred-volume');
-        this._preferredVolumeTransitionDurationScale =
-            this._settings.get_uint('preferred-volume-transition-duration-scale');
-        this._preferredVolumeTransitionRate =
-            this._settings.get_uint('preferred-volume-transition-rate');
-
         this._soundSettings.connectObject(
             `changed::${ALLOW_AMPLIFIED_VOLUME_KEY}`, () => {
-                this._allowAmplified = this._soundSettings.get_boolean(ALLOW_AMPLIFIED_VOLUME_KEY);
+                this._allowAmplified = this.soundSettings.get_boolean(ALLOW_AMPLIFIED_VOLUME_KEY);
             },
             this
         );
@@ -117,9 +113,10 @@ export class VolumeControl {
         const activePlayerName = this._getActivePlayerIdentity();
         const maxVolume = this._getMaxVolume();
 
+        const userPreferredVolume = this._settings.get_uint('preferred-volume');
         const preferredPercent = this._allowAmplified
-            ? Math.clamp(this._preferredVolume, 0, 150)
-            : Math.clamp(this._preferredVolume, 0, 100);
+            ? Math.clamp(userPreferredVolume, 0, 150)
+            : Math.clamp(userPreferredVolume, 0, 100);
 
         const preferredVolume = Math.round(
             (preferredPercent / 100) * this._volumeMixerControl.get_vol_max_norm()
@@ -127,7 +124,7 @@ export class VolumeControl {
 
         const targetVolume = Math.clamp(preferredVolume, 0, maxVolume);
 
-        if (Math.abs(stream.volume - targetVolume) <= 0) {
+        if (stream.volume === targetVolume) {
             this._showVolumeOsd(stream, activePlayerName, maxVolume);
             return;
         }
@@ -143,13 +140,19 @@ export class VolumeControl {
             maxVolume
         );
 
+        const playerProxy = this._activeProxy;
         const startTimeMs = GLib.get_monotonic_time() / 1000;
-        const intervalMs = 25;
+        const intervalMs = 50;
 
         this._preferredVolumeTransitionId = GLib.timeout_add(
             GLib.PRIORITY_DEFAULT,
             intervalMs,
             () => {
+                if (this._activeProxy !== playerProxy) {
+                    this._stopPreferredVolumeTransition();
+                    return GLib.SOURCE_REMOVE;
+                }
+
                 const elapsedMs = (GLib.get_monotonic_time() / 1000) - startTimeMs;
                 const linearProgress = Math.clamp(elapsedMs / durationMs, 0, 1);
                 const easedProgress = this._computeLogEaseInProgress(linearProgress);
@@ -208,7 +211,7 @@ export class VolumeControl {
             1500;
 
         const durationScale =
-            Math.clamp(this._preferredVolumeTransitionDurationScale, 50, 200) / 100;
+            Math.clamp(this._settings.get_uint('preferred-volume-transition-duration-scale'), 50, 200) / 100;
 
         return Math.round(baseDurationMs * durationScale);
     }
@@ -219,7 +222,7 @@ export class VolumeControl {
         if (progress >= 1)
             return 1;
 
-        const rate = Math.clamp(this._preferredVolumeTransitionRate, 2, 30);
+        const rate = Math.clamp(this._settings.get_uint('preferred-volume-transition-rate'), 2, 30);
         const logBase = Math.log(rate);
 
         if (logBase === 0)
@@ -236,9 +239,7 @@ export class VolumeControl {
         if (!stream)
             return;
 
-        const gicon = new Gio.ThemedIcon({
-            name: this._getVolumeIconName(stream),
-        });
+        const gicon = this._getVolumeIcon(stream);
 
         const maxLevel = maxVolume / this._volumeMixerControl.get_vol_max_norm();
 
@@ -263,21 +264,23 @@ export class VolumeControl {
         return this._activeProxy?.Identity ?? 'System Volume (Global)';
     }
 
-    setActiveProxy(proxy) {
+    setActivePlayer(proxy) {
+        if (this._activeProxy === proxy)
+            return;
+
+        this._stopPreferredVolumeTransition();
         this._activeProxy = proxy;
     }
 
     _getActiveStream() {
-        if (!this._activeProxy)
-            return null;
+    if (!this._activeProxy)
+        return null;
 
         const activePlayerName = this._getActivePlayerIdentity();
-        const streams = this._volumeMixerControl.get_streams()
-            .filter(stream => stream.get_name() === activePlayerName);
 
-        return streams.length > 0
-            ? streams[0]
-            : this._volumeMixerControl.get_default_sink();
+        return this._volumeMixerControl.get_streams()
+            .find(stream => stream.get_name() === activePlayerName)
+            ?? this._volumeMixerControl.get_default_sink();
     }
 
     _getMaxVolume() {
@@ -287,8 +290,8 @@ export class VolumeControl {
     }
 
     _getVolumeIconName(stream) {
-        const maxNorm = this._volumeMixerControl.get_vol_max_norm();
-        const ratio = stream.volume / maxNorm;
+        const maxVolume = this._getMaxVolume();
+        const ratio = stream.volume / maxVolume;
 
         if (ratio === 0)
             return 'audio-volume-muted-symbolic';
@@ -296,7 +299,31 @@ export class VolumeControl {
             return 'audio-volume-low-symbolic';
         if (ratio < 0.66)
             return 'audio-volume-medium-symbolic';
+
         return 'audio-volume-high-symbolic';
     }
-}
 
+    _getVolumeIcon(stream) {
+        const name = this._getVolumeIconName(stream);
+
+        if (this._volumeIconName === name)
+            return this._volumeIcon;
+
+        this._volumeIconName = name;
+        this._volumeIcon = new Gio.ThemedIcon({name});
+
+        return this._volumeIcon;
+    }
+
+    destroy() {
+        this._stopPreferredVolumeTransition();
+        this._soundSettings.disconnectObject(this);
+        this._soundSettings = null;
+
+        this._volumeMixerControl.close();
+        this._volumeMixerControl.destroy();
+        this._volumeMixerControl = null;
+
+        this._activeProxy = null;
+    }
+}

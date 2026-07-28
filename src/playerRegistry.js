@@ -296,14 +296,6 @@ export class PlayerSelector {
 
         this._setCurrentBusName(busName);
 
-        //log('[###############################]'); 
-        //log(`select(): mode=${this._selection.mode}`);
-        //log(`preferred=${this._selection.preferredBusName}`);
-        //log(`selected=${this._selection.selectedBusName}`);
-        //log(`current=${this._selection.currentBusName}`);
-        //log(`result=${busName}`);
-        //log('[###############################]'); 
-
         return busName
             ? this._registry.resolve(busName)
             : null;

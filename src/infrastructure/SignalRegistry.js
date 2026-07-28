@@ -52,7 +52,7 @@ export class SignalRegistry {
         this._signals.delete(key);
     }
 
-    clear() {
+    destroy() {
         for (const key of [...this._signals.keys()]) {
             this.disconnect(key);
         }
