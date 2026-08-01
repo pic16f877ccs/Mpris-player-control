@@ -7,6 +7,8 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import { ALLOW_AMPLIFIED_VOLUME_KEY, AUDIO_VOLUME_ICONS } from './constants.js';
 
+const MPRIS_PLAYER_PREFIX = "org.mpris.MediaPlayer2.org.gnome.";
+
 export class VolumeControl {
     constructor(settings, logger) {
         this._settings = settings;
@@ -44,9 +46,9 @@ export class VolumeControl {
                 (_actor, event) => {
                     const direction = event.get_scroll_direction();
                     if (direction === Clutter.ScrollDirection.UP)
-                        this._adjustStreamVolume(0.25);
+                        this._adjustVolume(0.25);
                     else if (direction === Clutter.ScrollDirection.DOWN)
-                        this._adjustStreamVolume(-0.25);
+                        this._adjustVolume(-0.25);
                     else
                         return Clutter.EVENT_PROPAGATE;
 
@@ -82,54 +84,80 @@ export class VolumeControl {
      * Core Volume Logic
      * -------------------------------------------------------------------------- */
 
-    _adjustStreamVolume(increment) {
+    _adjustVolume(increment) {
         this._stopPreferredVolumeTransition();
 
-        const stream = this._getActiveStream();
-        if (!stream)
+        const target = this._getActiveVolumeTarget();
+
+        if (!target)
             return;
 
-        const activePlayerName = this._getActivePlayerIdentity();
         const maxVolume = this._getMaxVolume();
-
         const step = maxVolume / 30;
-        let newVolume = stream.volume + step * increment;
-        newVolume = Math.round(Math.clamp(newVolume, 0, maxVolume));
 
-        stream.volume = newVolume;
-        stream.push_volume();
+        const newVolume = Math.round(
+            Math.clamp(
+                target.stream.volume + step * increment,
+                0,
+                maxVolume,
+            ),
+        );
 
-        this._showVolumeOsd(stream, activePlayerName, maxVolume);
+        target.stream.volume = newVolume;
+        target.stream.push_volume();
+
+        this._showVolumeOsd(
+            target.stream,
+            target.name,
+            maxVolume,
+        );
     }
 
     _applyPreferredVolume() {
         if (this._preferredVolumeTransitionId)
             return;
 
-        const stream = this._getActiveStream();
-        if (!stream)
+        const target = this._getActiveVolumeTarget();
+
+        if (!target)
             return;
 
-        const activePlayerName = this._getActivePlayerIdentity();
+        const {stream, name} = target;
         const maxVolume = this._getMaxVolume();
 
-        const userPreferredVolume = this._settings.get_uint('preferred-volume');
+        const userPreferredVolume =
+            this._settings.get_uint('preferred-volume');
+
         const preferredPercent = this._allowAmplified
             ? Math.clamp(userPreferredVolume, 0, 150)
             : Math.clamp(userPreferredVolume, 0, 100);
 
         const preferredVolume = Math.round(
-            (preferredPercent / 100) * this._volumeMixerControl.get_vol_max_norm()
+            (preferredPercent / 100) *
+            this._volumeMixerControl.get_vol_max_norm()
         );
 
-        const targetVolume = Math.clamp(preferredVolume, 0, maxVolume);
+        const targetVolume = Math.clamp(
+            preferredVolume,
+            0,
+            maxVolume,
+        );
 
         if (stream.volume === targetVolume) {
-            this._showVolumeOsd(stream, activePlayerName, maxVolume);
+            this._showVolumeOsd(
+                stream,
+                name,
+                maxVolume,
+            );
             return;
         }
 
-        this._startPreferredVolumeTransition(stream, targetVolume, activePlayerName, maxVolume);
+        this._startPreferredVolumeTransition(
+            stream,
+            targetVolume,
+            name,
+            maxVolume,
+        );
     }
 
     _startPreferredVolumeTransition(stream, targetVolume, activePlayerName, maxVolume) {
@@ -140,7 +168,7 @@ export class VolumeControl {
             maxVolume
         );
 
-        const playerProxy = this._activeProxy;
+        const busName = this._activePlayer.busName;
         const startTimeMs = GLib.get_monotonic_time() / 1000;
         const intervalMs = 50;
 
@@ -148,7 +176,7 @@ export class VolumeControl {
             GLib.PRIORITY_DEFAULT,
             intervalMs,
             () => {
-                if (this._activeProxy !== playerProxy) {
+                if (this._activePlayer.busName !== busName) {
                     this._stopPreferredVolumeTransition();
                     return GLib.SOURCE_REMOVE;
                 }
@@ -189,6 +217,7 @@ export class VolumeControl {
             '[mpris-player-control] preferred volume transition'
         );
     }
+
 
     _stopPreferredVolumeTransition() {
         if (!this._preferredVolumeTransitionId)
@@ -261,69 +290,91 @@ export class VolumeControl {
      * -------------------------------------------------------------------------- */
 
     _getActivePlayerIdentity() {
-        return this._activeProxy?.Identity ?? 'System Volume (Global)';
+        return this._activePlayer?.proxy?.Identity ?? 'System Volume (Global)';
     }
 
-    setActivePlayer(proxy) {
-        if (this._activeProxy === proxy)
+    setActivePlayer(player) {
+        if (this._activePlayer?.busName === player?.busName)
             return;
 
         this._stopPreferredVolumeTransition();
-        this._activeProxy = proxy;
+        this._activePlayer = player;
     }
 
-    _getActiveStream() {
-    if (!this._activeProxy)
-        return null;
+    _normalizeName(name) {
+        return name
+            .toLowerCase()
+            .replace(/[\s_-]+/g, '');
+    }
 
-        const activePlayerName = this._getActivePlayerIdentity();
+    _getActiveVolumeTarget() {
+        if (!this._activePlayer)
+            return null;
 
-        return this._volumeMixerControl.get_streams()
-            .find(stream => stream.get_name() === activePlayerName)
-            ?? this._volumeMixerControl.get_default_sink();
+        const {proxy, busName, humanName} = this._activePlayer;
+        const streams = this._volumeMixerControl.get_streams();
+
+        const identity = this._normalizeName(proxy.Identity);
+        const appId = this._normalizeName(
+            busName.replace(MPRIS_PLAYER_PREFIX, '')
+        );
+
+        const stream = streams.find(stream => {
+            const name = this._normalizeName(stream.get_name());
+
+            return name === identity || name === appId;
+        });
+
+        if (!stream)
+            return null;
+
+        return {
+            stream,
+            name: humanName,
+        };
     }
 
     _getMaxVolume() {
-        return this._allowAmplified
+        const maxVolume = this._allowAmplified
             ? this._volumeMixerControl.get_vol_max_amplified()
             : this._volumeMixerControl.get_vol_max_norm();
+
+        return maxVolume > 0 ? maxVolume : 1;
     }
 
-    _getVolumeIconName(stream) {
-        const maxVolume = this._getMaxVolume();
-        const ratio = stream.volume / maxVolume;
-
-        if (ratio === 0)
+    _getVolumeIconName(volume, maxVolume) {
+        if (maxVolume <= 0 || volume <= 0)
             return 'audio-volume-muted-symbolic';
-        if (ratio < 0.33)
+
+        const ratio = Math.clamp(volume / maxVolume, 0, 1);
+
+        if (ratio < 1 / 3)
             return 'audio-volume-low-symbolic';
-        if (ratio < 0.66)
+
+        if (ratio < 2 / 3)
             return 'audio-volume-medium-symbolic';
 
         return 'audio-volume-high-symbolic';
     }
 
     _getVolumeIcon(stream) {
-        const name = this._getVolumeIconName(stream);
+        const maxVolume = this._getMaxVolume();
 
-        if (this._volumeIconName === name)
-            return this._volumeIcon;
-
-        this._volumeIconName = name;
-        this._volumeIcon = new Gio.ThemedIcon({name});
-
-        return this._volumeIcon;
+        return new Gio.ThemedIcon({
+            name: this._getVolumeIconName(
+                stream.volume,
+                maxVolume,
+            ),
+        });
     }
 
     destroy() {
         this._stopPreferredVolumeTransition();
-        this._soundSettings.disconnectObject(this);
+        this._soundSettings?.disconnectObject(this);
         this._soundSettings = null;
 
-        this._volumeMixerControl.close();
-        this._volumeMixerControl.destroy();
         this._volumeMixerControl = null;
 
-        this._activeProxy = null;
+        this._activePlayer = null;
     }
 }

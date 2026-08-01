@@ -435,7 +435,13 @@ export default class MprisPlayerControlExtension extends Extension {
                 return;
             }
 
-            this._volumeControl.setActivePlayer(selectedPlayer.proxy);
+            //this._volumeControl.setActivePlayer(selectedPlayer.proxy);
+            this._volumeControl.setActivePlayer({
+                proxy: selectedPlayer.proxy,
+                busName: selectedPlayer.busName,
+                humanName: selectedPlayer.humanName,
+            });
+
             this._playerController.syncShuffle(this._settings.get_boolean('shuffle'));
             this._volumeControl.connectVolumeControl(this._playerIcon, this._signalRegistry);
 
@@ -868,6 +874,8 @@ export default class MprisPlayerControlExtension extends Extension {
         this._indicator?.destroy();
         this._indicator = null;
 
+        this._playerRegistry?.destroy();
+        this._playerRegistry = null;
 
         this._playerSelector = null;
         this._logger = null;
