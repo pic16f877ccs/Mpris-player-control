@@ -15,17 +15,16 @@ import {
 import {createLogger} from './infrastructure/Logger.js';
 import {MprisPlayerController} from './mprisPlayerController.js';
 import {OsdProgressWindow} from './osdProgress.js';
-import {PlayerRegistry, PlayerSelector, SelectionMode} from './playerRegistry.js';
-import {SignalRegistry} from './infrastructure/SignalRegistry.js';
+import {PlayerRegistry, PlayerSelector} from './playerRegistry.js';
 import {VolumeControl} from './volumeControl.js';
-
 
 export default class MprisPlayerControlExtension extends Extension {
     enable() {
         this._logger = createLogger('mpris-player-control');
-        this._signalRegistry = new SignalRegistry();
         this._playerRegistry = new PlayerRegistry();
         this._playerController = new MprisPlayerController(this._logger);
+        this._controlBoxScrollHandlerId = null;
+        this._controlBoxButtonHandlerId = null;
 
         this._indicator = new PanelMenu.Button(0.5, this.metadata.name, false);
         this._indicator?._clickGesture?.set_enabled(false);
@@ -333,32 +332,22 @@ export default class MprisPlayerControlExtension extends Extension {
         await this._playerRegistry.initialize();
         await this._syncSelectedPlayer();
 
-        this._signalRegistry.connect(
-            'player-registry.player-added',
-            this._playerRegistry,
+        this._playerRegistry.connectObject(
             'player-added',
             () => {
                 void this._syncSelectedPlayer().catch(e => {
                     this._logger.error(e, 'could not synchronize selected player');
                 });
             },
-        );
-
-        this._signalRegistry.connect(
-            'player-registry.player-removed',
-            this._playerRegistry,
             'player-removed',
             () => {
                 void this._syncSelectedPlayer().catch(e => {
                     this._logger.error(e, 'could not synchronize selected player');
                 });
             },
+            this
         );
     }
-
-    /* --------------------------------------------------------------------------
-     * MprisPlayerController wiring
-     * -------------------------------------------------------------------------- */
 
     _initPlayerControllerSignals() {
         this._playerController.connectObject(
@@ -385,7 +374,7 @@ export default class MprisPlayerControlExtension extends Extension {
 
     _onPlayerDetached() {
         this._removePlayerAppIcon();
-        this._volumeControl.disconnectVolumeControl(this._playerIcon, this._signalRegistry);
+        this._volumeControl.disconnectVolumeControl();
         this._disconnectSeekControlBox();
         this._currentTrackTitle = null;
         this._updateIndicatorFlexibility();
@@ -427,15 +416,12 @@ export default class MprisPlayerControlExtension extends Extension {
             }
 
             const attached = await this._playerController.attach(selectedPlayer);
-        log("Player bus name " + selectedPlayer.busName + " %%%%%%%%%");
-        log("Player Attached " + attached + " %%%%%%%%%");
 
             if (!attached) {
                 this._updateStop(TRIPLE_CONTROL_KEYS, []);
                 return;
             }
 
-            //this._volumeControl.setActivePlayer(selectedPlayer.proxy);
             this._volumeControl.setActivePlayer({
                 proxy: selectedPlayer.proxy,
                 busName: selectedPlayer.busName,
@@ -443,7 +429,7 @@ export default class MprisPlayerControlExtension extends Extension {
             });
 
             this._playerController.syncShuffle(this._settings.get_boolean('shuffle'));
-            this._volumeControl.connectVolumeControl(this._playerIcon, this._signalRegistry);
+            this._volumeControl.connectVolumeControl(this._playerIcon);
 
             this._connectSeekControlBox();
             this._updatePlayerIcon(selectedPlayer.iconName);
@@ -528,11 +514,13 @@ export default class MprisPlayerControlExtension extends Extension {
     }
 
     _connectSeekControlBox() {
-        if (!this._signalRegistry.has('control-box.scroll-event')) {
-            this._signalRegistry.connect('control-box.scroll-event', this._controlBox, 'scroll-event', async (_actor, event) => {
-                if (!this._mprisPlayerSeek) {
+        this._controlBox.disconnectObject(this);
+
+        this._controlBox.connectObject(
+            'scroll-event',
+            async (_actor, event) => {
+                if (!this._mprisPlayerSeek)
                     return Clutter.EVENT_PROPAGATE;
-                }
 
                 const direction = event.get_scroll_direction();
 
@@ -550,7 +538,7 @@ export default class MprisPlayerControlExtension extends Extension {
 
                 try {
                     const offsetUS =
-                        this._mprisPlayerSeekOffset *
+                        this._mprisPlayerSeek *
                         this._scrollMultiplier *
                         1_000_000;
 
@@ -568,14 +556,15 @@ export default class MprisPlayerControlExtension extends Extension {
                 }
 
                 return Clutter.EVENT_STOP;
-            });
-        }
+            },
+            'button-press-event',
+            (_actor, event) => this._handleMiddleClickSeek(event),
+            this,
+        );
+    }
 
-        if (!this._signalRegistry.has('control-box.button-press-event')) {
-            this._signalRegistry.connect('control-box.button-press-event', this._controlBox, 'button-press-event', async (_actor, event) => {
-                return await this._handleMiddleClickSeek(event);
-            });
-        }
+    _disconnectSeekControlBox() {
+        this._controlBox?.disconnectObject(this);
     }
 
     async _handleMiddleClickSeek(event) {
@@ -592,11 +581,6 @@ export default class MprisPlayerControlExtension extends Extension {
         }
 
         return Clutter.EVENT_STOP;
-    }
-
-    _disconnectSeekControlBox() {
-        this._signalRegistry.disconnect('control-box.scroll-event');
-        this._signalRegistry.disconnect('control-box.button-press-event');
     }
 
     _connectPlaybackButtons(layout) {
@@ -853,19 +837,18 @@ export default class MprisPlayerControlExtension extends Extension {
     }
 
     disable() {
-        // Destroying the controller while we're still connected to it lets
-        // the 'detached' handler run and release volume/seek/icon resources
-        // before we tear those down ourselves below.
         this._playerController?.disconnectObject(this);
         this._playerController?.destroy();
         this._playerController = null;
 
+        this._playerRegistry?.destroy();
+        this._playerRegistry = null;
+
         this._volumeControl?.destroy();
         this._volumeControl = null;
 
+        this._disconnectSeekControlBox();
         this._disconnectPlaybackButtons(Object.keys(this._controlButtonsHandlers));
-
-        this._signalRegistry?.destroy();
 
         this._settings?.disconnectObject(this);
         this._settings = null;
@@ -873,9 +856,6 @@ export default class MprisPlayerControlExtension extends Extension {
         this._indicator?.disconnectObject(this);
         this._indicator?.destroy();
         this._indicator = null;
-
-        this._playerRegistry?.destroy();
-        this._playerRegistry = null;
 
         this._playerSelector = null;
         this._logger = null;

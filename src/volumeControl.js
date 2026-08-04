@@ -34,50 +34,85 @@ export class VolumeControl {
     /* --------------------------------------------------------------------------
      * Volume Input Bindings
      * -------------------------------------------------------------------------- */
+    connectVolumeControl(playerIcon) {
+        this.disconnectVolumeControl();
 
-    connectVolumeControl(playerIcon, signalRegistry) {
-        playerIcon.reactive = true;
+        this._playerIcon = playerIcon;
+        this._playerIcon.reactive = true;
 
-        if (!signalRegistry.has('player-icon.scroll-event')) {
-            signalRegistry.connect(
-                'player-icon.scroll-event',
-                playerIcon,
-                'scroll-event',
-                (_actor, event) => {
-                    const direction = event.get_scroll_direction();
-                    if (direction === Clutter.ScrollDirection.UP)
-                        this._adjustVolume(0.25);
-                    else if (direction === Clutter.ScrollDirection.DOWN)
-                        this._adjustVolume(-0.25);
-                    else
-                        return Clutter.EVENT_PROPAGATE;
+        this._playerIcon.connectObject(
+            'scroll-event',
+            (_actor, event) => {
+                const direction = event.get_scroll_direction();
 
-                    return Clutter.EVENT_STOP;
-                }
-            );
-        }
+                if (direction === Clutter.ScrollDirection.UP)
+                    this._adjustVolume(0.25);
+                else if (direction === Clutter.ScrollDirection.DOWN)
+                    this._adjustVolume(-0.25);
+                else
+                    return Clutter.EVENT_PROPAGATE;
 
-        if (!signalRegistry.has('player-icon.button-press-event')) {
-            signalRegistry.connect(
-                'player-icon.button-press-event',
-                playerIcon,
-                'button-press-event',
-                (_actor, event) => {
-                    if (event.get_button() !== Clutter.BUTTON_MIDDLE)
-                        return Clutter.EVENT_PROPAGATE;
+                return Clutter.EVENT_STOP;
+            },
 
-                    this._applyPreferredVolume();
-                    return Clutter.EVENT_STOP;
-                }
-            );
-        }
+            'button-press-event',
+            (_actor, event) => {
+                if (event.get_button() !== Clutter.BUTTON_MIDDLE)
+                    return Clutter.EVENT_PROPAGATE;
+
+                this._applyPreferredVolume();
+                return Clutter.EVENT_STOP;
+            },
+
+            this
+        );
     }
 
-    disconnectVolumeControl(playerIcon, signalRegistry) {
-        playerIcon.reactive = false;
+//    connectVolumeControl(playerIcon, signalRegistry) {
+//        playerIcon.reactive = true;
+//
+//        if (!signalRegistry.has('player-icon.scroll-event')) {
+//            signalRegistry.connect(
+//                'player-icon.scroll-event',
+//                playerIcon,
+//                'scroll-event',
+//                (_actor, event) => {
+//                    const direction = event.get_scroll_direction();
+//                    if (direction === Clutter.ScrollDirection.UP)
+//                        this._adjustVolume(0.25);
+//                    else if (direction === Clutter.ScrollDirection.DOWN)
+//                        this._adjustVolume(-0.25);
+//                    else
+//                        return Clutter.EVENT_PROPAGATE;
+//
+//                    return Clutter.EVENT_STOP;
+//                }
+//            );
+//        }
+//
+//        if (!signalRegistry.has('player-icon.button-press-event')) {
+//            signalRegistry.connect(
+//                'player-icon.button-press-event',
+//                playerIcon,
+//                'button-press-event',
+//                (_actor, event) => {
+//                    if (event.get_button() !== Clutter.BUTTON_MIDDLE)
+//                        return Clutter.EVENT_PROPAGATE;
+//
+//                    this._applyPreferredVolume();
+//                    return Clutter.EVENT_STOP;
+//                }
+//            );
+//        }
+//    }
 
-        signalRegistry.disconnect('player-icon.scroll-event');
-        signalRegistry.disconnect('player-icon.button-press-event');
+    disconnectVolumeControl() {
+        if (!this._playerIcon)
+            return;
+
+        this._playerIcon.disconnectObject(this);
+        this._playerIcon.reactive = false;
+        this._playerIcon = null;
     }
 
     /* --------------------------------------------------------------------------
@@ -378,3 +413,9 @@ export class VolumeControl {
         this._activePlayer = null;
     }
 }
+//    disconnectVolumeControl(playerIcon, signalRegistry) {
+//        playerIcon.reactive = false;
+//
+//        signalRegistry.disconnect('player-icon.scroll-event');
+//        signalRegistry.disconnect('player-icon.button-press-event');
+//    }

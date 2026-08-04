@@ -37,6 +37,7 @@ export const PlayerRegistry = GObject.registerClass({
         this._playerNames = new Map();
         this._pendingRemovals = new Set();
         this._proxyDBus = null;
+        this._nameOwnerChangedId = null;
         this._initialized = false;
     }
 
@@ -62,7 +63,7 @@ export const PlayerRegistry = GObject.registerClass({
                         }
                         try {
                             await this._scanPlayers();
-                            this._proxyDBus.connectSignal(
+                            this._nameOwnerChangedId = this._proxyDBus.connectSignal(
                                 'NameOwnerChanged',
                                 this._onNameOwnerChanged.bind(this)
                             );
@@ -161,36 +162,10 @@ export const PlayerRegistry = GObject.registerClass({
         return `${baseName} ${maxNumber + 1}`;
     }
 
-    //async getPlayerName(busName) {
-    //    if (!busName)
-    //        return _('Unknown player');
-
-    //    const raw = busName.split('.').pop() || '';
-    //    const fallback = raw.charAt(0).toUpperCase() + raw.slice(1);
-
-    //    try {
-    //        const proxy = await this._mprisProxyAsync(busName);
-    //        if (!proxy)
-    //            return this._generateUnknownPlayerName();
-
-    //        const desktopId = proxy.DesktopEntry && `${proxy.DesktopEntry}.desktop`;
-    //        const app = desktopId
-    //            ? Shell.AppSystem.get_default().lookup_app(desktopId)
-    //            : null;
-
-    //        return app?.get_name()?.trim()
-    //            || proxy.Identity?.trim()
-    //            || fallback;
-    //    } catch (e) {
-    //        logError(e, `[PlayerRegistry] getPlayerName(${busName}) failed`);
-    //        return this._generateUnknownPlayerName();
-    //    }
-    //}
     async getPlayerName(busName) {
         if (!busName)
             return _('Unknown player');
 
-        // Normalized fallback
         const raw = busName.split('.').pop() || '';
         const fallback = raw
             .replace(/[-_]+/g, ' ')
@@ -207,7 +182,6 @@ export const PlayerRegistry = GObject.registerClass({
         if (!proxy)
             return this._generateUnknownPlayerName();
 
-        // DesktopEntry → GNOME AppSystem lookup
         const desktopId = proxy.DesktopEntry && `${proxy.DesktopEntry}.desktop`;
         const app = desktopId
             ? Shell.AppSystem.get_default().lookup_app(desktopId)
@@ -218,7 +192,6 @@ export const PlayerRegistry = GObject.registerClass({
             proxy.Identity?.trim() ||
             fallback;
 
-        // Ensure stable uniqueness
         if ([...this._playerNames.values()].includes(name))
             return this._generateUnknownPlayerName();
 
