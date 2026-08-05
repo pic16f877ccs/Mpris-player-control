@@ -69,10 +69,20 @@ class OsdProgressWindow extends Clutter.Actor {
         this._vbox.add_child(this._level);
         this._vbox.add_child(this._rightLabel);
 
-        this._hideTimeoutId = 0;
+        this._hideTimeoutId = null;
+        this._unredirectDisabled = false;
+        this._destroyed = false;
         this._reset();
 
         Main.uiGroup.add_child(this);
+    }
+
+    _clearHideTimeout() {
+        if (!this._hideTimeoutId)
+            return;
+
+        GLib.Source.remove(this._hideTimeoutId);
+        this._hideTimeoutId = null;
     }
 
     _updateBoxVisibility() {
@@ -123,8 +133,12 @@ class OsdProgressWindow extends Clutter.Actor {
     }
 
     show() {
+        if (this._destroyed)
+            return;
+
         if (!this.visible) {
             global.compositor.disable_unredirect();
+            this._unredirectDisabled = true;
             super.show();
             this.opacity = 0;
             this.get_parent().set_child_above_sibling(this, null);
@@ -136,8 +150,7 @@ class OsdProgressWindow extends Clutter.Actor {
             });
         }
 
-        if (this._hideTimeoutId)
-            GLib.source_remove(this._hideTimeoutId);
+        this._clearHideTimeout();
 
         this._hideTimeoutId = GLib.timeout_add_once(
             GLib.PRIORITY_DEFAULT,
@@ -148,22 +161,31 @@ class OsdProgressWindow extends Clutter.Actor {
     }
 
     cancel() {
-        if (!this._hideTimeoutId)
+        if (this._destroyed || !this._hideTimeoutId)
             return;
 
-        GLib.source_remove(this._hideTimeoutId);
+        this._clearHideTimeout();
         this._hide();
     }
 
     _hide() {
-        this._hideTimeoutId = 0;
+        if (this._destroyed)
+            return;
+
+        this._hideTimeoutId = null;
         this.ease({
             opacity: 0,
             duration: FADE_TIME,
             mode: Clutter.AnimationMode.EASE_OUT_QUAD,
             onComplete: () => {
+                if (this._destroyed)
+                    return;
+
                 this._reset();
-                global.compositor.enable_unredirect();
+                if (this._unredirectDisabled) {
+                    global.compositor.enable_unredirect();
+                    this._unredirectDisabled = false;
+                }
             },
         });
     }
@@ -174,5 +196,19 @@ class OsdProgressWindow extends Clutter.Actor {
         this.setRightLabel(null);
         this.setMaxLevel(1);
         this.setLevel(null);
+    }
+
+    destroy() {
+        if (this._destroyed)
+            return;
+
+        this._destroyed = true;
+        this._clearHideTimeout();
+        this.remove_all_transitions();
+        if (this._unredirectDisabled) {
+            global.compositor.enable_unredirect();
+            this._unredirectDisabled = false;
+        }
+        super.destroy();
     }
 });

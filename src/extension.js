@@ -854,6 +854,9 @@ export default class MprisPlayerControlExtension extends Extension {
         this._indicator?.destroy();
         this._indicator = null;
 
+        this._osdWindow?.destroy();
+        this._osdWindow = null;
+
         this._playerSelector = null;
         this._logger = null;
     }
