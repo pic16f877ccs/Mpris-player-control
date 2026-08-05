@@ -23,8 +23,8 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 const HIDE_TIMEOUT = 1500;
 const FADE_TIME = 100;
-export const LEVEL_ANIMATION_TIME = 100;
-export const ProgressBarLevel = BarLevel.BarLevel;
+const LEVEL_ANIMATION_TIME = 100;
+const ProgressBarLevel = BarLevel.BarLevel;
 
 export const OsdProgressWindow = GObject.registerClass(
 class OsdProgressWindow extends Clutter.Actor {

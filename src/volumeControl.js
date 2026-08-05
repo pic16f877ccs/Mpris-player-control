@@ -5,7 +5,7 @@ import GLib from 'gi://GLib';
 import {getMixerControl} from 'resource:///org/gnome/shell/ui/status/volume.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import { ALLOW_AMPLIFIED_VOLUME_KEY, AUDIO_VOLUME_ICONS } from './constants.js';
+import { ALLOW_AMPLIFIED_VOLUME_KEY } from './constants.js';
 
 const MPRIS_PLAYER_PREFIX = "org.mpris.MediaPlayer2.org.gnome.";
 
@@ -31,9 +31,6 @@ export class VolumeControl {
         );
     }
 
-    /* --------------------------------------------------------------------------
-     * Volume Input Bindings
-     * -------------------------------------------------------------------------- */
     connectVolumeControl(playerIcon) {
         this.disconnectVolumeControl();
 
@@ -68,44 +65,6 @@ export class VolumeControl {
         );
     }
 
-//    connectVolumeControl(playerIcon, signalRegistry) {
-//        playerIcon.reactive = true;
-//
-//        if (!signalRegistry.has('player-icon.scroll-event')) {
-//            signalRegistry.connect(
-//                'player-icon.scroll-event',
-//                playerIcon,
-//                'scroll-event',
-//                (_actor, event) => {
-//                    const direction = event.get_scroll_direction();
-//                    if (direction === Clutter.ScrollDirection.UP)
-//                        this._adjustVolume(0.25);
-//                    else if (direction === Clutter.ScrollDirection.DOWN)
-//                        this._adjustVolume(-0.25);
-//                    else
-//                        return Clutter.EVENT_PROPAGATE;
-//
-//                    return Clutter.EVENT_STOP;
-//                }
-//            );
-//        }
-//
-//        if (!signalRegistry.has('player-icon.button-press-event')) {
-//            signalRegistry.connect(
-//                'player-icon.button-press-event',
-//                playerIcon,
-//                'button-press-event',
-//                (_actor, event) => {
-//                    if (event.get_button() !== Clutter.BUTTON_MIDDLE)
-//                        return Clutter.EVENT_PROPAGATE;
-//
-//                    this._applyPreferredVolume();
-//                    return Clutter.EVENT_STOP;
-//                }
-//            );
-//        }
-//    }
-
     disconnectVolumeControl() {
         if (!this._playerIcon)
             return;
@@ -114,10 +73,6 @@ export class VolumeControl {
         this._playerIcon.reactive = false;
         this._playerIcon = null;
     }
-
-    /* --------------------------------------------------------------------------
-     * Core Volume Logic
-     * -------------------------------------------------------------------------- */
 
     _adjustVolume(increment) {
         this._stopPreferredVolumeTransition();
@@ -262,10 +217,6 @@ export class VolumeControl {
         this._preferredVolumeTransitionId = 0;
     }
 
-    /* --------------------------------------------------------------------------
-     * Transition Timing & Easing
-     * -------------------------------------------------------------------------- */
-
     _getPreferredVolumeTransitionDurationMs(startVolume, targetVolume, maxVolume) {
         const diffRatio = Math.abs(targetVolume - startVolume) / Math.max(maxVolume, 1);
 
@@ -295,10 +246,6 @@ export class VolumeControl {
         return 1 - (Math.log(1 + (rate - 1) * (1 - progress)) / logBase);
     }
 
-    /* --------------------------------------------------------------------------
-     * Volume OSD
-     * -------------------------------------------------------------------------- */
-
     _showVolumeOsd(stream, activePlayerName, maxVolume) {
         if (!stream)
             return;
@@ -319,10 +266,6 @@ export class VolumeControl {
         for (let i = 0; i < Main.osdWindowManager._osdWindows.length; i++)
             Main.osdWindowManager._showOsdWindow(i, icon, label, level, maxLevel);
     }
-
-    /* --------------------------------------------------------------------------
-     * Helpers
-     * -------------------------------------------------------------------------- */
 
     _getActivePlayerIdentity() {
         return this._activePlayer?.proxy?.Identity ?? 'System Volume (Global)';
@@ -413,9 +356,3 @@ export class VolumeControl {
         this._activePlayer = null;
     }
 }
-//    disconnectVolumeControl(playerIcon, signalRegistry) {
-//        playerIcon.reactive = false;
-//
-//        signalRegistry.disconnect('player-icon.scroll-event');
-//        signalRegistry.disconnect('player-icon.button-press-event');
-//    }

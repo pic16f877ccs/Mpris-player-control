@@ -1,7 +1,22 @@
 import Gio from 'gi://Gio';
 
-export const MPRIS_IFACE_PATH = "org.mpris.MediaPlayer2"; 
+export const ALLOW_AMPLIFIED_VOLUME_KEY = 'allow-volume-above-100-percent';
 export const MPRIS_OBJECT_PATH = "/org/mpris/MediaPlayer2"; 
+export const TRIPLE_CONTROL_KEYS = ['Stopped', 'Playing', 'Paused'];
+
+export const CONTROL_KEYS_LAYOUT = {
+    'Minimal': ['Stopped'],
+    'Basic': ['Stopped', 'Forward'],
+    'Standard': ['Backward', 'Stopped', 'Forward'],
+    'Full': ['Backward', 'Playing', 'Stopped', 'Forward'],
+};
+
+export const IndicatorFlexibility = Object.freeze({
+  fixedMaximal: 0,
+    adaptive: 1,
+  fixedMinimal: 2,
+});
+
 export const MPRIS_PLAYER_IFACE_XML = `
 <node>
     <interface name="org.mpris.MediaPlayer2.Player">
@@ -29,37 +44,7 @@ export const MPRIS_PLAYER_IFACE_XML = `
         <property name="Shuffle" type="b" access="readwrite"/>
     </interface>
 </node>`;
-
-export const FREEDESKTOP_DBUS_INDEX = 0;
-export const FREEDESKTOP_DBUS_IFACE_PATH = "org.freedesktop.DBus";
-export const FREEDESKTOP_DBUS_OBJECT_PATH = "/org/freedesktop/DBus";
-export const FREEDESKTOP_DBUS_IFACE_XML = `
-<node>
-    <interface name="org.freedesktop.DBus">
-        <method name="ListNames">
-            <arg type="as" direction="out" name="names"/>
-        </method>
-        <method name="GetConnectionUnixProcessID">
-            <arg type="s" direction="in"/>
-            <arg type="u" direction="out"/>
-        </method>
-        <signal name="NameOwnerChanged">
-            <arg type="s" direction="out" name="name"/>
-            <arg type="s" direction="out" name="oldOwner"/>
-            <arg type="s" direction="out" name="newOwner"/>
-        </signal>
-    </interface>
-</node>`;
-
-export const MPRIS_IFACE_XML = `
-<node>
-  <interface name="org.mpris.MediaPlayer2">
-    <method name="Raise"/>
-    <property name="CanRaise" type="b" access="read"/>
-    <property name="DesktopEntry" type="s" access="read"/>
-    <property name="Identity" type="s" access="read"/>
-  </interface>
-</node>`;
+export const MprisPlayerProxy = Gio.DBusProxy.makeProxyWrapper(MPRIS_PLAYER_IFACE_XML);
 
 export const FREEDESKTOP_DBUS_PROPERTIES_IFACE_XML = `
 <node>
@@ -85,31 +70,4 @@ export const FREEDESKTOP_DBUS_PROPERTIES_IFACE_XML = `
     </signal>
   </interface>
 </node>`;
-
-export const DbusProxy = Gio.DBusProxy.makeProxyWrapper(FREEDESKTOP_DBUS_IFACE_XML);
 export const DbusProxyProperties = Gio.DBusProxy.makeProxyWrapper(FREEDESKTOP_DBUS_PROPERTIES_IFACE_XML);
-export const MprisProxy = Gio.DBusProxy.makeProxyWrapper(MPRIS_IFACE_XML);
-export const MprisPlayerProxy = Gio.DBusProxy.makeProxyWrapper(MPRIS_PLAYER_IFACE_XML);
-
-export const TRIPLE_CONTROL_KEYS = ['Stopped', 'Playing', 'Paused'];
-export const CONTROL_KEYS_LAYOUT = {
-    'Minimal': ['Stopped'],
-    'Basic': ['Stopped', 'Forward'],
-    'Standard': ['Backward', 'Stopped', 'Forward'],
-    'Full': ['Backward', 'Playing', 'Stopped', 'Forward'],
-};
-
-export const ALLOW_AMPLIFIED_VOLUME_KEY = 'allow-volume-above-100-percent';
-export const AUDIO_VOLUME_ICONS = [
-    'audio-volume-muted-symbolic',
-    'audio-volume-low-symbolic',
-    'audio-volume-medium-symbolic',
-    'audio-volume-high-symbolic',
-    'audio-volume-overamplified-symbolic',
-];
-
-export const IndicatorFlexibility = Object.freeze({
-  fixedMaximal: 0,
-    adaptive: 1,
-  fixedMinimal: 2,
-});

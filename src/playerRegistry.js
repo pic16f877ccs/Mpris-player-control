@@ -5,6 +5,8 @@ import Shell from 'gi://Shell';
 import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {loadInterfaceXML} from 'resource:///org/gnome/shell/misc/fileUtils.js';
 
+import { MPRIS_OBJECT_PATH } from './constants.js';
+
 const DBusIface = loadInterfaceXML('org.freedesktop.DBus');
 const DBusProxy = Gio.DBusProxy.makeProxyWrapper(DBusIface);
 
@@ -12,7 +14,6 @@ const MprisIface = loadInterfaceXML('org.mpris.MediaPlayer2');
 const MprisProxy = Gio.DBusProxy.makeProxyWrapper(MprisIface);
 
 const MPRIS_PLAYER_PREFIX = 'org.mpris.MediaPlayer2.';
-const MPRIS_OBJECT_PATH = '/org/mpris/MediaPlayer2';
 
 export const SelectionMode = Object.freeze({
     AUTO: 'auto',

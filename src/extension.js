@@ -1,6 +1,5 @@
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
-import GLib from 'gi://GLib';
 import Pango from "gi://Pango";
 import St from 'gi://St';
 
@@ -23,8 +22,6 @@ export default class MprisPlayerControlExtension extends Extension {
         this._logger = createLogger('mpris-player-control');
         this._playerRegistry = new PlayerRegistry();
         this._playerController = new MprisPlayerController(this._logger);
-        this._controlBoxScrollHandlerId = null;
-        this._controlBoxButtonHandlerId = null;
 
         this._indicator = new PanelMenu.Button(0.5, this.metadata.name, false);
         this._indicator?._clickGesture?.set_enabled(false);
@@ -345,7 +342,7 @@ export default class MprisPlayerControlExtension extends Extension {
                     this._logger.error(e, 'could not synchronize selected player');
                 });
             },
-            this
+            this,
         );
     }
 

@@ -2,23 +2,9 @@ import Gio from 'gi://Gio';
 import GObject from 'gi://GObject';
 
 import {
-    DbusProxyProperties, FREEDESKTOP_DBUS_PROPERTIES_IFACE_XML,
-    MPRIS_OBJECT_PATH, MprisPlayerProxy,
+    DbusProxyProperties, MPRIS_OBJECT_PATH, MprisPlayerProxy,
 } from './constants.js';
-import {SignalRegistry} from './infrastructure/SignalRegistry.js';
 
-/**
- * Owns the D-Bus proxies for the currently active MPRIS player and exposes
- * a small, UI-agnostic API over it. Emits signals when track identity,
- * playback status, or attachment state changes; consumers (e.g. the
- * extension's indicator) are expected to react to these signals rather
- * than reach into D-Bus proxies directly.
- *
- * Shuffle handling intentionally stays "one-way": this class never emits
- * a shuffle-related signal. Settings are pushed to the player via
- * syncShuffle(); external shuffle changes on the player side are not
- * observed or reported.
- */
 export const MprisPlayerController = GObject.registerClass({
     GTypeName: 'MprisPlayerController',
     Signals: {
@@ -34,7 +20,6 @@ export const MprisPlayerController = GObject.registerClass({
         super._init();
 
         this._logger = logger;
-        this._signalRegistry = new SignalRegistry();
 
         this._busName = null;
         this._mprisPlayer = null;
@@ -55,10 +40,6 @@ export const MprisPlayerController = GObject.registerClass({
         return this._busName;
     }
 
-    /* --------------------------------------------------------------------------
-     * Attach / detach
-     * -------------------------------------------------------------------------- */
-
     async attach(selectedPlayer) {
         this.detach();
 
@@ -76,8 +57,6 @@ export const MprisPlayerController = GObject.registerClass({
             );
 
             if (generation !== this._generation) {
-                // A newer attach()/detach() happened while we were waiting
-                // on D-Bus; discard this result rather than adopting it.
                 return false;
             }
 
@@ -118,7 +97,7 @@ export const MprisPlayerController = GObject.registerClass({
 
         const wasAttached = this.isAttached();
 
-        this._signalRegistry.disconnect('player.g-properties-changed');
+        this._mprisPlayer?.disconnectObject(this);
 
         this._busName = null;
         this._mprisPlayer = null;
@@ -133,13 +112,9 @@ export const MprisPlayerController = GObject.registerClass({
 
     destroy() {
         this.detach();
-        this._signalRegistry.destroy();
+        this._mprisPlayer?.disconnectObject(this);
         this._logger = null;
     }
-
-    /* --------------------------------------------------------------------------
-     * State accessors
-     * -------------------------------------------------------------------------- */
 
     getCurrentTrack() {
         return {...this._currentTrack};
@@ -168,10 +143,6 @@ export const MprisPlayerController = GObject.registerClass({
             return 0;
         }
     }
-
-    /* --------------------------------------------------------------------------
-     * Shuffle (unchanged, one-way: settings -> player only)
-     * -------------------------------------------------------------------------- */
 
     supportsShuffle() {
         return this._getPlayerShuffleState() !== null;
@@ -207,10 +178,6 @@ export const MprisPlayerController = GObject.registerClass({
         }
     }
 
-    /* --------------------------------------------------------------------------
-     * Playback actions - errors propagate to the caller, no swallowing here
-     * -------------------------------------------------------------------------- */
-
     async playPause() {
         this._assertAttached();
         await this._mprisPlayer.PlayPauseAsync();
@@ -241,14 +208,8 @@ export const MprisPlayerController = GObject.registerClass({
             throw new Error('MprisPlayerController: no player attached');
     }
 
-    /* --------------------------------------------------------------------------
-     * Internal: property change handling
-     * -------------------------------------------------------------------------- */
-
     _connectPlayerProperties() {
-        this._signalRegistry.connect(
-            'player.g-properties-changed',
-            this._mprisPlayer,
+        this._mprisPlayer.connectObject(
             'g-properties-changed',
             (_proxy, changed, _invalidated) => {
                 const unpacked = changed.recursiveUnpack();
@@ -258,7 +219,8 @@ export const MprisPlayerController = GObject.registerClass({
 
                 if (unpacked.PlaybackStatus)
                     this._applyStatus(unpacked.PlaybackStatus);
-            }
+            },
+            this,
         );
     }
 
@@ -299,8 +261,6 @@ export const MprisPlayerController = GObject.registerClass({
         if (typeof trackId === 'string' && trackId.length > 0)
             return trackId;
 
-        // Fall back to title+length when a player doesn't set mpris:trackid,
-        // so an art-only metadata refresh doesn't look like a new track.
         return `${title ?? ''}::${lengthUs}`;
     }
 
