@@ -351,8 +351,6 @@ export class VolumeControl {
         this._soundSettings?.disconnectObject(this);
         this._soundSettings = null;
 
-        if (!this._volumeMixerControl)
-            return GLib.SOURCE_REMOVE;
         this._volumeMixerControl = null;
 
         this._activePlayer = null;
