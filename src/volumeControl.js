@@ -158,7 +158,7 @@ export class VolumeControl {
             maxVolume
         );
 
-        const busName = this._activePlayer.busName;
+        const busName = this._activePlayer?.busName;
         const startTimeMs = GLib.get_monotonic_time() / 1000;
         const intervalMs = 50;
 
@@ -166,9 +166,8 @@ export class VolumeControl {
             GLib.PRIORITY_DEFAULT,
             intervalMs,
             () => {
-                if (this._activePlayer.busName !== busName) {
+                if (this._activePlayer?.busName !== busName) {
                     this._stopPreferredVolumeTransition();
-                    return GLib.SOURCE_REMOVE;
                 }
 
                 const elapsedMs = (GLib.get_monotonic_time() / 1000) - startTimeMs;
@@ -185,7 +184,6 @@ export class VolumeControl {
                 } catch (e) {
                     this._logger.error(e, 'Preferred volume transition failed');
                     this._stopPreferredVolumeTransition();
-                    return GLib.SOURCE_REMOVE;
                 }
 
                 this._showVolumeOsd(stream, activePlayerName, maxVolume);
@@ -195,7 +193,6 @@ export class VolumeControl {
                     stream.push_volume();
                     this._showVolumeOsd(stream, activePlayerName, maxVolume);
                     this._stopPreferredVolumeTransition();
-                    return GLib.SOURCE_REMOVE;
                 }
 
                 return GLib.SOURCE_CONTINUE;
@@ -214,7 +211,9 @@ export class VolumeControl {
             return;
 
         GLib.source_remove(this._preferredVolumeTransitionId);
-        this._preferredVolumeTransitionId = 0;
+        this._preferredVolumeTransitionId = null;
+
+        return GLib.SOURCE_REMOVE;
     }
 
     _getPreferredVolumeTransitionDurationMs(startVolume, targetVolume, maxVolume) {
@@ -347,10 +346,13 @@ export class VolumeControl {
     }
 
     destroy() {
+        this.disconnectVolumeControl();
         this._stopPreferredVolumeTransition();
         this._soundSettings?.disconnectObject(this);
         this._soundSettings = null;
 
+        if (!this._volumeMixerControl)
+            return GLib.SOURCE_REMOVE;
         this._volumeMixerControl = null;
 
         this._activePlayer = null;
