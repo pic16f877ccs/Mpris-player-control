@@ -5,6 +5,8 @@ import Shell from 'gi://Shell';
 import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {loadInterfaceXML} from 'resource:///org/gnome/shell/misc/fileUtils.js';
 
+import { MPRIS_OBJECT_PATH } from './constants.js';
+
 const DBusIface = loadInterfaceXML('org.freedesktop.DBus');
 const DBusProxy = Gio.DBusProxy.makeProxyWrapper(DBusIface);
 
@@ -12,7 +14,6 @@ const MprisIface = loadInterfaceXML('org.mpris.MediaPlayer2');
 const MprisProxy = Gio.DBusProxy.makeProxyWrapper(MprisIface);
 
 const MPRIS_PLAYER_PREFIX = 'org.mpris.MediaPlayer2.';
-const MPRIS_OBJECT_PATH = '/org/mpris/MediaPlayer2';
 
 export const SelectionMode = Object.freeze({
     AUTO: 'auto',
@@ -37,6 +38,7 @@ export const PlayerRegistry = GObject.registerClass({
         this._playerNames = new Map();
         this._pendingRemovals = new Set();
         this._proxyDBus = null;
+        this._nameOwnerChangedId = null;
         this._initialized = false;
     }
 
@@ -62,7 +64,7 @@ export const PlayerRegistry = GObject.registerClass({
                         }
                         try {
                             await this._scanPlayers();
-                            this._proxyDBus.connectSignal(
+                            this._nameOwnerChangedId = this._proxyDBus.connectSignal(
                                 'NameOwnerChanged',
                                 this._onNameOwnerChanged.bind(this)
                             );
@@ -166,25 +168,35 @@ export const PlayerRegistry = GObject.registerClass({
             return _('Unknown player');
 
         const raw = busName.split('.').pop() || '';
-        const fallback = raw.charAt(0).toUpperCase() + raw.slice(1);
+        const fallback = raw
+            .replace(/[-_]+/g, ' ')
+            .replace(/\b\w/g, c => c.toUpperCase());
 
+        let proxy;
         try {
-            const proxy = await this._mprisProxyAsync(busName);
-            if (!proxy)
-                return this._generateUnknownPlayerName();
-
-            const desktopId = proxy.DesktopEntry && `${proxy.DesktopEntry}.desktop`;
-            const app = desktopId
-                ? Shell.AppSystem.get_default().lookup_app(desktopId)
-                : null;
-
-            return app?.get_name()?.trim()
-                || proxy.Identity?.trim()
-                || fallback;
+            proxy = await this._mprisProxyAsync(busName);
         } catch (e) {
-            logError(e, `[PlayerRegistry] getPlayerName(${busName}) failed`);
+            logError(e, `[PlayerRegistry] proxy init failed for ${busName}`);
             return this._generateUnknownPlayerName();
         }
+
+        if (!proxy)
+            return this._generateUnknownPlayerName();
+
+        const desktopId = proxy.DesktopEntry && `${proxy.DesktopEntry}.desktop`;
+        const app = desktopId
+            ? Shell.AppSystem.get_default().lookup_app(desktopId)
+            : null;
+
+        const name =
+            app?.get_name()?.trim() ||
+            proxy.Identity?.trim() ||
+            fallback;
+
+        if ([...this._playerNames.values()].includes(name))
+            return this._generateUnknownPlayerName();
+
+        return name;
     }
 
     getSelectorList() {
@@ -266,6 +278,22 @@ export const PlayerRegistry = GObject.registerClass({
     size() {
         return this._playerNames.size;
     }
+
+    destroy() {
+        if (this._proxyDBus && this._nameOwnerChangedId !== null) {
+            this._proxyDBus.disconnectSignal(this._nameOwnerChangedId);
+            this._nameOwnerChangedId = null;
+        }
+
+        this._proxyDBus = null;
+
+        this._playerNames.clear();
+        this._pendingRemovals.clear();
+
+        this._initializePromise = null;
+
+        this._initialized = false;
+    }
 });
 
 export class PlayerSelector {
@@ -295,14 +323,6 @@ export class PlayerSelector {
         }
 
         this._setCurrentBusName(busName);
-
-        //log('[###############################]'); 
-        //log(`select(): mode=${this._selection.mode}`);
-        //log(`preferred=${this._selection.preferredBusName}`);
-        //log(`selected=${this._selection.selectedBusName}`);
-        //log(`current=${this._selection.currentBusName}`);
-        //log(`result=${busName}`);
-        //log('[###############################]'); 
 
         return busName
             ? this._registry.resolve(busName)
