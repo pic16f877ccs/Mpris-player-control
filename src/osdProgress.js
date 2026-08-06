@@ -70,6 +70,7 @@ class OsdProgressWindow extends Clutter.Actor {
         this._vbox.add_child(this._rightLabel);
 
         this._hideTimeoutId = null;
+        this._hideCallback = this._hide.bind(this);
         this._unredirectDisabled = false;
         this._destroyed = false;
         this._reset();
@@ -86,7 +87,17 @@ class OsdProgressWindow extends Clutter.Actor {
     }
 
     _updateBoxVisibility() {
-        this._vbox.visible = [...this._vbox].some(child => child.visible);
+        //this._vbox.visible = [...this._vbox].some(child => child.visible);
+        let visible = false;
+
+        for (const child of this._vbox) {
+            if (child.visible) {
+                visible = true;
+                break;
+            }
+        }
+
+        this._vbox.visible = visible;
 
         this._vbox.queue_relayout();
         this._hbox.queue_relayout();
@@ -104,7 +115,9 @@ class OsdProgressWindow extends Clutter.Actor {
         if (this._rightLabel.visible) {
             this._rightLabel.text = label;
 
-            if (this._rightLabelWidth !== this._rightLabel.get_width()) {
+            const width = this._rightLabel.get_preferred_width(-1)[1];
+            if (this._rightLabelWidth !== width) {
+            //if (this._rightLabelWidth !== this._rightLabel.get_width()) {
                 this._rightLabelWidth = this._rightLabel.get_width();
                 this._leftLabel.set_width(this._rightLabelWidth);
             }
@@ -143,6 +156,7 @@ class OsdProgressWindow extends Clutter.Actor {
             this.opacity = 0;
             this.get_parent().set_child_above_sibling(this, null);
 
+            this.remove_all_transitions();
             this.ease({
                 opacity: 255,
                 duration: FADE_TIME,
@@ -155,13 +169,13 @@ class OsdProgressWindow extends Clutter.Actor {
         this._hideTimeoutId = GLib.timeout_add_once(
             GLib.PRIORITY_DEFAULT,
             HIDE_TIMEOUT,
-            this._hide.bind(this)
+            this._hideCallback,
         );
         GLib.Source.set_name_by_id(this._hideTimeoutId, '[gnome-shell] this._hide');
     }
 
     cancel() {
-        if (this._destroyed || !this._hideTimeoutId)
+        if (this._destroyed)
             return;
 
         this._clearHideTimeout();
@@ -173,6 +187,8 @@ class OsdProgressWindow extends Clutter.Actor {
             return;
 
         this._hideTimeoutId = null;
+
+        this.remove_all_transitions();
         this.ease({
             opacity: 0,
             duration: FADE_TIME,
@@ -209,6 +225,8 @@ class OsdProgressWindow extends Clutter.Actor {
             global.compositor.enable_unredirect();
             this._unredirectDisabled = false;
         }
+        this._reset();
+
         super.destroy();
     }
 });
