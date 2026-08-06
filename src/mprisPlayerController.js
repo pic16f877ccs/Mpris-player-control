@@ -110,14 +110,12 @@ export const MprisPlayerController = GObject.registerClass({
             this.emit('detached');
     }
 
-    destroy() {
-        this.detach();
-        this._mprisPlayer?.disconnectObject(this);
-        this._logger = null;
-    }
-
     getCurrentTrack() {
-        return {...this._currentTrack};
+        return typeof this._currentTrack.title === 'string'
+            ? this._currentTrack.title.title
+            : _('Unknown title');
+
+        //return {...this._currentTrack};
     }
 
     getPlaybackStatus() {
@@ -270,5 +268,11 @@ export const MprisPlayerController = GObject.registerClass({
 
         this._status = status;
         this.emit('status-changed', status ?? '');
+    }
+
+    destroy() {
+        this.detach();
+        this._mprisPlayer?.disconnectObject(this);
+        this._logger = null;
     }
 });
