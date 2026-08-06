@@ -127,7 +127,7 @@ export default class MprisPlayerControlExtension extends Extension {
             return;
         }
         const currentUS = await this._playerController.getPosition();
-        const totalUS = this._playerController.getCurrentTrack().lengthUs;
+        const totalUS = this._playerController.getCurrentTrackLength();
         const current = totalUS > 0 ? formatTimeUS(currentUS) : '--:--';
         const total = totalUS > 0 ? formatTimeUS(totalUS) : '--:--';
 
@@ -356,12 +356,7 @@ export default class MprisPlayerControlExtension extends Extension {
     }
 
     _onTrackChanged() {
-        const track = this._playerController.getCurrentTrack();
-
-        this._currentTrackTitle = typeof track.title === 'string'
-            ? track.title
-            : _('Unknown title');
-
+        this._currentTrackTitle = this._playerController.getCurrentTrackTitle() ?? _('Unknown title');
         this._updateIndicatorFlexibility();
     }
 
@@ -507,6 +502,7 @@ export default class MprisPlayerControlExtension extends Extension {
         if (this._mprisPlayerSeek) {
             this._connectSeekControlBox(layout);
         }
+
         this._activatePlaybackButtons(layout);
     }
 

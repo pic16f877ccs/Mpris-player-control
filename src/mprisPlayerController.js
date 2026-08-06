@@ -110,12 +110,12 @@ export const MprisPlayerController = GObject.registerClass({
             this.emit('detached');
     }
 
-    getCurrentTrack() {
-        return typeof this._currentTrack.title === 'string'
-            ? this._currentTrack.title.title
-            : _('Unknown title');
+    getCurrentTrackTitle() {
+        return this._currentTrack.title;
+    }
 
-        //return {...this._currentTrack};
+    getCurrentTrackLength() {
+        return this._currentTrack.lengthUs;
     }
 
     getPlaybackStatus() {
@@ -244,10 +244,11 @@ export const MprisPlayerController = GObject.registerClass({
             ? rawLength
             : 0;
 
-        this._currentTrack = {title, lengthUs};
 
         const identity = this._computeTrackIdentity(metadata, title, lengthUs);
         const identityChanged = identity !== this._trackIdentity;
+
+        this._currentTrack = {title, lengthUs};
         this._trackIdentity = identity;
 
         if (identityChanged)
