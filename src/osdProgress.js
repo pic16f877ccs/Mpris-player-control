@@ -87,7 +87,6 @@ class OsdProgressWindow extends Clutter.Actor {
     }
 
     _updateBoxVisibility() {
-        //this._vbox.visible = [...this._vbox].some(child => child.visible);
         let visible = false;
 
         for (const child of this._vbox) {
@@ -117,7 +116,6 @@ class OsdProgressWindow extends Clutter.Actor {
 
             const width = this._rightLabel.get_preferred_width(-1)[1];
             if (this._rightLabelWidth !== width) {
-            //if (this._rightLabelWidth !== this._rightLabel.get_width()) {
                 this._rightLabelWidth = this._rightLabel.get_width();
                 this._leftLabel.set_width(this._rightLabelWidth);
             }
