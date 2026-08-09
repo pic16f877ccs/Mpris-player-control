@@ -42,10 +42,6 @@ export const PlayerRegistry = GObject.registerClass({
         this._initialized = false;
     }
 
-    is_initialized() {
-        return this._initialized;
-    }
-
     async initialize() {
         if (this._initialized)
             return;
@@ -251,32 +247,12 @@ export const PlayerRegistry = GObject.registerClass({
         return app?.get_icon()?.to_string() ?? fallback;
     }
 
-    humanName(busName) {
-        return this._playerNames.get(busName) ?? null;
-    }
-
     has(busName) {
         return this._playerNames.has(busName);
     }
 
-    busNames() {
-        return this._playerNames.keys();
-    }
-
-    entries() {
-        return this._playerNames.entries();
-    }
-
-    values() {
-        return this._playerNames.values();
-    }
-
     firstBusName() {
         return this._playerNames.keys().next().value ?? null;
-    }
-
-    size() {
-        return this._playerNames.size;
     }
 
     destroy() {
@@ -360,13 +336,6 @@ export class PlayerSelector {
 
         this._selection.selectedBusName = busName;
         this._settings.set_string('selected-player', busName);
-    }
-
-    _setMode(mode) {
-        if (this._selection.mode === mode)
-            return;
-
-        this._selection.mode = mode;
     }
 
     _setCurrentBusName(busName) {
