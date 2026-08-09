@@ -1,8 +1,9 @@
 .control-panel-icon {
     icon-size: 1.091em;
-    padding: 0px 4px 0px 4px;      
-    margin: 0
- }  
+    padding: 0 4px;
+    margin: 0;
+}
+
 .control-panel-icon:insensitive,
 .player-icon:insensitive {
     color: st-transparentize(#ffffff, 0.5);

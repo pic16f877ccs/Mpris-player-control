@@ -4,7 +4,7 @@ set -e
 readonly _EXTENSION='mprisPlayerControl@pic16f877ccs.github.com'
 readonly _EXTENSION_NAME='mpris-player-control'
 readonly PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-readonly BUILD_DIST="${PROJECT_ROOT}/build/dist/"
+readonly BUILD_DIST="${PROJECT_ROOT}/build/dist"
 
 build() {
     local build_temp="${PROJECT_ROOT}/build/temp/"
@@ -31,22 +31,19 @@ build() {
         extra_sources+=("--extra-source=${extra_source}")
     done
 
-    if gnome-extensions pack -f -o "$BUILD_DIST" \
+    gnome-extensions pack -f -o "$BUILD_DIST" \
         --schema="$path_to_schema" \
         "${extra_sources[@]}" \
-        "$build_temp"; then
+        "$build_temp"
 
-        echo '...'
-        echo 'Build successful.'
-    fi
+    echo '...'
+    echo 'Build successful.'
 }
 
 nested() {
-    local first_arg="${1}"
+    local first_arg="${1:-}"
 
     echo '...'
-
-    #export XDG_CONFIG_HOME=$HOME/nested-config
 
     if [ "$(gnome-shell --version | awk '{print int($3)}')" -ge 49 ]; then
         
@@ -72,34 +69,31 @@ nested() {
 }
 
 debug() {
-    local fullhd="${1}"
+    local fullhd="${1:-}"
     echo 'Debugging...'
     echo '...'
-    if gnome-extensions list | grep -Ewoq "$_EXTENSION"; then
-        echo "The ${_EXTENSION} is installed"
-    else
-        echo "The ${_EXTENSION} is not installed"
-        exit 1
-    fi
+
+    build
+    install
 
     if gnome-extensions show "$_EXTENSION" | grep -Ewoq 'INACTIVE'; then
         enable
     fi
 
-    build
-    install
     nested "$fullhd"
 }
 
 install() {
-    local second_arg="${2}"
+    local second_arg="${1}"
     if [[ "$second_arg" == '-b' ]]; then
         build
         echo "..."
     fi
 
     echo 'Installing...'
-    gnome-extensions install --force "${BUILD_DIST}${_EXTENSION}.shell-extension.zip"
+
+    gnome-extensions install --force "${BUILD_DIST}/${_EXTENSION}.shell-extension.zip"
+
     echo '...'
     echo 'Success!'
 }
@@ -131,7 +125,7 @@ prefs() {
 }
 
 key() {
-    local first_arg="${1}"
+    local first_arg="${1:-}"
     echo 'Reading setting key...'
     echo '...'
     dconf read "/org/gnome/shell/extensions/${_EXTENSION_NAME}/$first_arg"
@@ -149,7 +143,8 @@ watch() {
 }
 
 reset() {
-    echo 'Watching for setting changes...'
+    echo 'Resetting settings...'
+    echo '...'
     dconf reset -f "/org/gnome/shell/extensions/${_EXTENSION_NAME}/"
 }
 
@@ -161,7 +156,7 @@ build)
    build
    ;;
 install)
-   install "$1" "$2"
+   install "$2"
    ;;
 uninstall)
    uninstall

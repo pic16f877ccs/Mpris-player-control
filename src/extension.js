@@ -11,7 +11,7 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {
     CONTROL_KEYS_LAYOUT, TRIPLE_CONTROL_KEYS, IndicatorFlexibility,
 } from './constants.js';
-import {createLogger} from './infrastructure/Logger.js';
+import {createLogger} from './logger.js';
 import {MprisPlayerController} from './mprisPlayerController.js';
 import {OsdProgressWindow} from './osdProgress.js';
 import {PlayerRegistry, PlayerSelector} from './playerRegistry.js';
