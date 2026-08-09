@@ -59,7 +59,7 @@ export default class MprisPlayerControlExtension extends Extension {
 
     _hasIndicatorBoxChild(boxChildName) {
         return this._indicatorBox.get_children()
-            .find((child, index, children) => { return child.get_name() === boxChildName; });
+            .find((child) => { return child.get_name() === boxChildName; });
     }
 
     _removeIndicatorBoxChildren(boxChild) {
