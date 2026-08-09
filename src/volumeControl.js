@@ -266,10 +266,6 @@ export class VolumeControl {
             Main.osdWindowManager._showOsdWindow(i, icon, label, level, maxLevel);
     }
 
-    _getActivePlayerIdentity() {
-        return this._activePlayer?.proxy?.Identity ?? 'System Volume (Global)';
-    }
-
     setActivePlayer(player) {
         if (this._activePlayer?.busName === player?.busName)
             return;
