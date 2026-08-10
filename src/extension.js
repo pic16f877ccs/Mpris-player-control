@@ -8,9 +8,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
-import {
-    CONTROL_KEYS_LAYOUT, TRIPLE_CONTROL_KEYS, IndicatorFlexibility,
-} from './constants.js';
+import {CONTROL_KEYS_LAYOUT, TRIPLE_CONTROL_KEYS, IndicatorFlexibility} from './constants.js';
 import {createLogger} from './logger.js';
 import {MprisPlayerController} from './mprisPlayerController.js';
 import {OsdProgressWindow} from './osdProgress.js';
@@ -40,7 +38,10 @@ export default class MprisPlayerControlExtension extends Extension {
         };
 
         const monitorIndex = global.display.get_current_monitor();
-        this._osdWindow = new OsdProgressWindow(monitorIndex, this._settings.get_uint('progress-indicator-width'));
+        this._osdWindow = new OsdProgressWindow(
+            monitorIndex,
+            this._settings.get_uint('progress-indicator-width'),
+        );
         this._playerSelector = new PlayerSelector(this._playerRegistry, this._settings);
         this._volumeControl = new VolumeControl(
             this._settings,
@@ -80,7 +81,8 @@ export default class MprisPlayerControlExtension extends Extension {
     }
 
     _updateIndicatorFlexibility() {
-        const hasTitle = typeof this._currentTrackTitle === 'string' && this._currentTrackTitle.length > 0;
+        const hasTitle = typeof this._currentTrackTitle === 'string'
+            && this._currentTrackTitle.length > 0;
 
         if(IndicatorFlexibility.fixedMaximal === this._flexibility) {
             this._insertIfHasNotControlBoxChild(this._trackLabel, 1);
@@ -178,7 +180,11 @@ export default class MprisPlayerControlExtension extends Extension {
             }
 
             this._indicator.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-            const selectMenuItem = new PopupMenu.PopupSwitchMenuItem(_('Auto player select'), false, { });
+            const selectMenuItem = new PopupMenu.PopupSwitchMenuItem(
+                _('Auto player select'),
+                false,
+                { },
+            );
 
             selectMenuItem.setToggleState(this._settings.get_boolean("auto-select"));
             this._indicator.menu.addMenuItem(selectMenuItem);
@@ -191,7 +197,11 @@ export default class MprisPlayerControlExtension extends Extension {
 
             this._indicator.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
-            const shuffleMenuItem = new PopupMenu.PopupSwitchMenuItem(_('Shuffle mode'), false, { });
+            const shuffleMenuItem = new PopupMenu.PopupSwitchMenuItem(
+                _('Shuffle mode'),
+                false,
+                { },
+            );
             const shuffleInfoMenuItem = new PopupMenu.PopupMenuItem('', {
                 reactive: false,
                 can_focus: false,
@@ -215,7 +225,10 @@ export default class MprisPlayerControlExtension extends Extension {
 
             settingsMenuItem.setOrnament(PopupMenu.Ornament.HIDDEN);
             settingsMenuItem.insert_child_at_index(
-                new St.Icon({ icon_name: "emblem-system-symbolic", style_class: "popup-menu-icon" }),
+                new St.Icon({
+                    icon_name: "emblem-system-symbolic",
+                    style_class: "popup-menu-icon"
+                }),
                 0,
             );
             this._indicator.menu.addMenuItem(settingsMenuItem);
@@ -356,7 +369,8 @@ export default class MprisPlayerControlExtension extends Extension {
     }
 
     _onTrackChanged() {
-        this._currentTrackTitle = this._playerController.getCurrentTrackTitle() ?? _('Unknown title');
+        this._currentTrackTitle = this._playerController.getCurrentTrackTitle()
+            ?? _('Unknown title');
         this._updateIndicatorFlexibility();
     }
 
@@ -579,76 +593,79 @@ export default class MprisPlayerControlExtension extends Extension {
     _connectPlaybackButtons(layout) {
         if (layout.includes('Forward')) {
             if (this._controlButtonsHandlers['Forward'] === null) { 
-                this._controlButtonsHandlers['Forward'] = this._forwardButton.connect('button-press-event', async (actor, event) => {
-                    const middleClickResult = await this._handleMiddleClickSeek(event);
-                    if (middleClickResult === Clutter.EVENT_STOP) {
-                        return Clutter.EVENT_STOP;
-                    }
-
-                    if (event.get_button() === Clutter.BUTTON_PRIMARY) {
-                        try {
-                            await this._playerController.next();
-                        } catch (e) {
-                            this._disablePlaybackIcons(['Forward']);
-
-                            this._logger.error(e, 'MPRIS NextAsync failed');
+                this._controlButtonsHandlers['Forward'] = this._forwardButton.connect(
+                    'button-press-event',
+                    async (actor, event) => {
+                        const middleClickResult = await this._handleMiddleClickSeek(event);
+                        if (middleClickResult === Clutter.EVENT_STOP) {
+                            return Clutter.EVENT_STOP;
                         }
 
-                        return Clutter.EVENT_STOP;
-                    }
+                        if (event.get_button() === Clutter.BUTTON_PRIMARY) {
+                            try {
+                                await this._playerController.next();
+                            } catch (e) {
+                                this._disablePlaybackIcons(['Forward']);
 
-                    return Clutter.EVENT_PROPAGATE;
-                });
+                                this._logger.error(e, 'MPRIS NextAsync failed');
+                            }
+                            return Clutter.EVENT_STOP;
+                        }
+                        return Clutter.EVENT_PROPAGATE;
+                    }
+                );
             }
         }
 
         if (layout.includes('Backward')) {
             if (this._controlButtonsHandlers['Backward'] === null) { 
-                this._controlButtonsHandlers['Backward'] = this._backwardButton.connect('button-press-event', async (actor, event) => {
-                    const middleClickResult = await this._handleMiddleClickSeek(event);
-                    if (middleClickResult === Clutter.EVENT_STOP) {
-                        return Clutter.EVENT_STOP;
-                    }
-
-                    if (event.get_button() === Clutter.BUTTON_PRIMARY) {
-                        try {
-                            await this._playerController.previous();
-                        } catch (e) {
-                            this._disablePlaybackIcons(['Backward']);
-
-                            this._logger.error(e, 'MPRIS PreviousAsync failed');
+                this._controlButtonsHandlers['Backward'] = this._backwardButton.connect(
+                    'button-press-event',
+                    async (actor, event) => {
+                        const middleClickResult = await this._handleMiddleClickSeek(event);
+                        if (middleClickResult === Clutter.EVENT_STOP) {
+                            return Clutter.EVENT_STOP;
                         }
 
-                        return Clutter.EVENT_STOP;
-                    }
+                        if (event.get_button() === Clutter.BUTTON_PRIMARY) {
+                            try {
+                                await this._playerController.previous();
+                            } catch (e) {
+                                this._disablePlaybackIcons(['Backward']);
 
-                    return Clutter.EVENT_PROPAGATE;
-                });
+                                this._logger.error(e, 'MPRIS PreviousAsync failed');
+                            }
+                            return Clutter.EVENT_STOP;
+                        }
+                        return Clutter.EVENT_PROPAGATE;
+                    }
+                );
             }
         }
 
         if (layout.includes('Stopped')) {
             if (this._controlButtonsHandlers['Stopped'] === null) { 
-                this._controlButtonsHandlers['Stopped'] = this._stopButton.connect('button-press-event', async (actor, event) => {
-                    const middleClickResult = await this._handleMiddleClickSeek(event);
-                    if (middleClickResult === Clutter.EVENT_STOP) {
-                        return Clutter.EVENT_STOP;
-                    }
-
-                    if (event.get_button() === Clutter.BUTTON_PRIMARY) {
-                        try {
-                            await this._playerController.stop();
-                        } catch (e) {
-                            this._disablePlaybackIcons(['Stopped']);
-
-                            this._logger.error(e, 'MPRIS StopAsync failed');
+                this._controlButtonsHandlers['Stopped'] = this._stopButton.connect(
+                    'button-press-event',
+                    async (actor, event) => {
+                        const middleClickResult = await this._handleMiddleClickSeek(event);
+                        if (middleClickResult === Clutter.EVENT_STOP) {
+                            return Clutter.EVENT_STOP;
                         }
 
-                        return Clutter.EVENT_STOP;
-                    }
+                        if (event.get_button() === Clutter.BUTTON_PRIMARY) {
+                            try {
+                                await this._playerController.stop();
+                            } catch (e) {
+                                this._disablePlaybackIcons(['Stopped']);
 
-                    return Clutter.EVENT_PROPAGATE;
-                });
+                                this._logger.error(e, 'MPRIS StopAsync failed');
+                            }
+                            return Clutter.EVENT_STOP;
+                        }
+                        return Clutter.EVENT_PROPAGATE;
+                    }
+                );
             }
         }
 
@@ -797,7 +814,10 @@ export default class MprisPlayerControlExtension extends Extension {
             'changed::set-title-width', (settings, key) => {
                 this._titleWidth = settings.get_uint(key);
                 this._updateIndicatorFlexibility();
-                this._settings.set_uint('get-title-width', this._trackLabel.clutter_text.get_width());
+                this._settings.set_uint(
+                    'get-title-width',
+                    this._trackLabel.clutter_text.get_width()
+                );
             },
             'changed::indicator-flexibility', (settings, key) => {
                 this._flexibility = settings.get_uint(key);
@@ -826,7 +846,11 @@ export default class MprisPlayerControlExtension extends Extension {
             this
         );
 
-        this._indicator.connectObject('button-press-event', this._onButtonPressed.bind(this), this);
+        this._indicator.connectObject(
+            'button-press-event',
+            this._onButtonPressed.bind(this),
+            this,
+        );
     }
 
     disable() {
