@@ -1,9 +1,7 @@
 import Gio from 'gi://Gio';
 import GObject from 'gi://GObject';
 
-import {
-    DbusProxyProperties, MPRIS_OBJECT_PATH, MprisPlayerProxy,
-} from './constants.js';
+import {DbusProxyProperties, MPRIS_OBJECT_PATH, MprisPlayerProxy} from './constants.js';
 
 export const MprisPlayerController = GObject.registerClass({
     GTypeName: 'MprisPlayerController',
