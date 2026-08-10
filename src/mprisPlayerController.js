@@ -242,23 +242,31 @@ export const MprisPlayerController = GObject.registerClass({
             ? rawLength
             : 0;
 
-
         const identity = this._computeTrackIdentity(metadata, title, lengthUs);
         const identityChanged = identity !== this._trackIdentity;
 
         this._currentTrack = {title, lengthUs};
         this._trackIdentity = identity;
 
-        if (identityChanged)
+        if (identityChanged) {
             this.emit('track-changed');
+        }
     }
 
     _computeTrackIdentity(metadata, title, lengthUs) {
         const trackId = metadata['mpris:trackid'];
-        if (typeof trackId === 'string' && trackId.length > 0)
-            return trackId;
+        const artist = metadata['xesam:artist'];
+        const album = metadata['xesam:album'];
+        const url = metadata['xesam:url'];
 
-        return `${title ?? ''}::${lengthUs}`;
+        return JSON.stringify({
+            trackId: trackId ?? null,
+            title: title ?? null,
+            lengthUs,
+            artist: Array.isArray(artist) ? artist : artist ?? null,
+            album: album ?? null,
+            url: url ?? null,
+        });
     }
 
     _applyStatus(status, {force = false} = {}) {
