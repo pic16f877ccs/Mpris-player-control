@@ -21,6 +21,7 @@ export const MprisPlayerController = GObject.registerClass({
 
         this._busName = null;
         this._mprisPlayer = null;
+        this._playerCancellable = new Gio.Cancellable();
         this._dbusProxyProperties = null;
 
         this._trackIdentity = null;
@@ -47,11 +48,13 @@ export const MprisPlayerController = GObject.registerClass({
         if (!busName)
             return false;
 
+        this._cancellable = new Gio.Cancellable();
+
         try {
             const mprisPlayer = await new MprisPlayerProxy(
                 Gio.DBus.session,
                 busName,
-                MPRIS_OBJECT_PATH
+                MPRIS_OBJECT_PATH,
             );
 
             if (generation !== this._generation) {
@@ -61,7 +64,7 @@ export const MprisPlayerController = GObject.registerClass({
             const dbusProxyProperties = await new DbusProxyProperties(
                 Gio.DBus.session,
                 busName,
-                MPRIS_OBJECT_PATH
+                MPRIS_OBJECT_PATH,
             );
 
             if (generation !== this._generation)
@@ -94,6 +97,9 @@ export const MprisPlayerController = GObject.registerClass({
         ++this._generation;
 
         const wasAttached = this.isAttached();
+
+        this._cancellable?.cancel();
+        this._cancellable = null;
 
         this._mprisPlayer?.disconnectObject(this);
 
@@ -128,6 +134,7 @@ export const MprisPlayerController = GObject.registerClass({
             const [value] = await this._dbusProxyProperties.GetAsync(
                 'org.mpris.MediaPlayer2.Player',
                 'Position',
+                this._cancellable,
             );
 
             const position = value?.deepUnpack?.();
@@ -176,27 +183,38 @@ export const MprisPlayerController = GObject.registerClass({
 
     async playPause() {
         this._assertAttached();
-        await this._mprisPlayer.PlayPauseAsync();
+        await this._mprisPlayer.PlayPauseAsync(
+            this._cancellable,
+        );
     }
 
     async next() {
         this._assertAttached();
-        await this._mprisPlayer.NextAsync();
+        await this._mprisPlayer.NextAsync(
+            this._cancellable,
+        );
     }
 
     async previous() {
         this._assertAttached();
-        await this._mprisPlayer.PreviousAsync();
+        await this._mprisPlayer.PreviousAsync(
+            this._cancellable,
+        );
     }
 
     async stop() {
         this._assertAttached();
-        await this._mprisPlayer.StopAsync();
+        await this._mprisPlayer.StopAsync(
+            this._cancellable,
+        );
     }
 
     async seek(offsetUS) {
         this._assertAttached();
-        await this._mprisPlayer.SeekAsync(offsetUS);
+        await this._mprisPlayer.SeekAsync(
+            offsetUS,
+            this._cancellable,
+        );
     }
 
     _assertAttached() {
