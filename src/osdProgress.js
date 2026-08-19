@@ -150,12 +150,18 @@ class OsdProgressWindow extends Clutter.Actor {
 
         this._clearHideTimeout();
 
-        this._hideTimeoutId = GLib.timeout_add_once(
+        this._hideTimeoutId = GLib.timeout_add(
             GLib.PRIORITY_DEFAULT,
             HIDE_TIMEOUT,
-            this._hideCallback,
+            () => {
+                this._hideCallback();
+                this._hideTimeoutId = 0;
+                return GLib.SOURCE_REMOVE;
+            }
         );
-        GLib.Source.set_name_by_id(this._hideTimeoutId, '[gnome-shell] this._hide');
+
+        if (this._hideTimeoutId > 0)
+            GLib.Source.set_name_by_id(this._hideTimeoutId, '[gnome-shell] this._hide');
     }
 
     cancel() {

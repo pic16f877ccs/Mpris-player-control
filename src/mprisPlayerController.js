@@ -21,7 +21,6 @@ export const MprisPlayerController = GObject.registerClass({
 
         this._busName = null;
         this._mprisPlayer = null;
-        this._playerCancellable = new Gio.Cancellable();
         this._dbusProxyProperties = null;
 
         this._trackIdentity = null;
@@ -55,6 +54,7 @@ export const MprisPlayerController = GObject.registerClass({
                 Gio.DBus.session,
                 busName,
                 MPRIS_OBJECT_PATH,
+                this._cancellable,
             );
 
             if (generation !== this._generation) {
@@ -65,6 +65,7 @@ export const MprisPlayerController = GObject.registerClass({
                 Gio.DBus.session,
                 busName,
                 MPRIS_OBJECT_PATH,
+                this._cancellable,
             );
 
             if (generation !== this._generation)
@@ -185,28 +186,28 @@ export const MprisPlayerController = GObject.registerClass({
         this._assertAttached();
         await this._mprisPlayer.PlayPauseAsync(
             this._cancellable,
-        );
+        ).catch(logError);
     }
 
     async next() {
         this._assertAttached();
         await this._mprisPlayer.NextAsync(
             this._cancellable,
-        );
+        ).catch(logError);
     }
 
     async previous() {
         this._assertAttached();
         await this._mprisPlayer.PreviousAsync(
             this._cancellable,
-        );
+        ).catch(logError);
     }
 
     async stop() {
         this._assertAttached();
         await this._mprisPlayer.StopAsync(
             this._cancellable,
-        );
+        ).catch(logError);
     }
 
     async seek(offsetUS) {
@@ -214,7 +215,7 @@ export const MprisPlayerController = GObject.registerClass({
         await this._mprisPlayer.SeekAsync(
             offsetUS,
             this._cancellable,
-        );
+        ).catch(logError);
     }
 
     _assertAttached() {
