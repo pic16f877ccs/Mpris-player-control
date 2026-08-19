@@ -56,6 +56,7 @@ export const PlayerRegistry = GObject.registerClass({
                         if (error) {
                             logError(error, 'Failed to initialize the main org.freedesktop.DBus proxy');
                             reject(error);
+
                             return;
                         }
                         try {
@@ -74,6 +75,7 @@ export const PlayerRegistry = GObject.registerClass({
                 );
             });
         }
+
         return this._initializePromise;
     }
 
@@ -105,6 +107,7 @@ export const PlayerRegistry = GObject.registerClass({
             } else {
                 this._pendingRemovals.add(name);
             }
+
             return;
         }
 
@@ -232,6 +235,7 @@ export const PlayerRegistry = GObject.registerClass({
             return this._getIconNameFromProxy(proxy);
         } catch (e) {
             logError(e, `[PlayerRegistry] getPlayerIconByBus(${busName}) failed`);
+
             return fallback;
         }
     }
@@ -244,6 +248,7 @@ export const PlayerRegistry = GObject.registerClass({
             return fallback;
 
         const app = Shell.AppSystem.get_default().lookup_app(desktopId);
+
         return app?.get_icon()?.to_string() ?? fallback;
     }
 

@@ -32,7 +32,9 @@ export default class MprisPlayerControlPreferences extends ExtensionPreferences 
         spacingSpinRow.set_value(window._settings.get_uint('spacing'));
         spacingSpinRow.set_wrap(true);
         spacingSpinRow.set_title(_('Spacing between elements'));
-        spacingSpinRow.set_subtitle(_('Set horizontal spacing for icon, title text, and control buttons.'));
+        spacingSpinRow.set_subtitle(
+            _('Set horizontal spacing for icon, title text, and control buttons.'),
+        );
 
         window._settings.bind('spacing', spacingSpinRow, 'value',
             Gio.SettingsBindFlags.DEFAULT,
@@ -42,11 +44,15 @@ export default class MprisPlayerControlPreferences extends ExtensionPreferences 
         titleWidthSpinRow.set_value(window._settings.get_uint('set-title-width'));
         titleWidthSpinRow.set_wrap(true);
         titleWidthSpinRow.set_title(_('Track title width'));
-        titleWidthSpinRow.set_subtitle(_('Set max track title width before it truncates with an ellipsis.'));
+        titleWidthSpinRow.set_subtitle(
+            _('Set max track title width before it truncates with an ellipsis.'),
+        );
 
         const updateTitleWidthSensitivity = () => {
             const indicatorFlexibility = window._settings.get_uint('indicator-flexibility');
-            titleWidthSpinRow.set_sensitive(indicatorFlexibility !== IndicatorFlexibility.fixedMinimal);
+            titleWidthSpinRow.set_sensitive(
+                indicatorFlexibility !== IndicatorFlexibility.fixedMinimal,
+            );
         };
 
         updateTitleWidthSensitivity();
@@ -90,7 +96,8 @@ export default class MprisPlayerControlPreferences extends ExtensionPreferences 
         });
 
         const currentFlexibility = window._settings.get_uint('indicator-flexibility');
-        const currentFlexibilityIndex = flexibilityOptions.findIndex(option => option.value === currentFlexibility);
+        const currentFlexibilityIndex = 
+            flexibilityOptions.findIndex(option => option.value === currentFlexibility);
         flexibilityComboRow.selected = currentFlexibilityIndex >= 0
             ? currentFlexibilityIndex
             : flexibilityOptions.findIndex(option => option.value === IndicatorFlexibility.adaptive);
@@ -146,27 +153,40 @@ export default class MprisPlayerControlPreferences extends ExtensionPreferences 
         preferredVolumeSpinRow.set_value(window._settings.get_uint('preferred-volume'));
         preferredVolumeSpinRow.set_wrap(true);
         preferredVolumeSpinRow.set_title(_('Preferred volume level'));
-        preferredVolumeSpinRow.set_subtitle(_('Middle-click the player icon to apply this saved percentage. Values above 100 require amplified volume support.'));
+        preferredVolumeSpinRow.set_subtitle(
+            _('Middle-click the player icon to apply this saved percentage. Values above 100 require amplified volume support.')
+        );
 
         window._settings.bind('preferred-volume', preferredVolumeSpinRow, 'value',
             Gio.SettingsBindFlags.DEFAULT,
         );
 
         const preferredVolumeTransitionDurationSpinRow = Adw.SpinRow.new_with_range(50, 200, 10);
-        preferredVolumeTransitionDurationSpinRow.set_value(window._settings.get_uint('preferred-volume-transition-duration-scale'));
+        preferredVolumeTransitionDurationSpinRow.set_value(
+            window._settings.get_uint('preferred-volume-transition-duration-scale'),
+        );
         preferredVolumeTransitionDurationSpinRow.set_wrap(true);
         preferredVolumeTransitionDurationSpinRow.set_title(_('Preferred volume transition duration'));
-        preferredVolumeTransitionDurationSpinRow.set_subtitle(_('Scale stepped duration (500/1000/1500 ms). 100% keeps default timing.'));
+        preferredVolumeTransitionDurationSpinRow.set_subtitle(
+            _('Scale stepped duration (500/1000/1500 ms). 100% keeps default timing.'),
+        );
 
-        window._settings.bind('preferred-volume-transition-duration-scale', preferredVolumeTransitionDurationSpinRow, 'value',
+        window._settings.bind(
+            'preferred-volume-transition-duration-scale',
+            preferredVolumeTransitionDurationSpinRow,
+            'value',
             Gio.SettingsBindFlags.DEFAULT,
         );
 
         const preferredVolumeTransitionRateSpinRow = Adw.SpinRow.new_with_range(2, 30, 1);
-        preferredVolumeTransitionRateSpinRow.set_value(window._settings.get_uint('preferred-volume-transition-rate'));
+        preferredVolumeTransitionRateSpinRow.set_value(
+            window._settings.get_uint('preferred-volume-transition-rate'),
+        );
         preferredVolumeTransitionRateSpinRow.set_wrap(true);
         preferredVolumeTransitionRateSpinRow.set_title(_('Preferred volume transition rate'));
-        preferredVolumeTransitionRateSpinRow.set_subtitle(_('Controls logarithmic acceleration. Higher values ramp faster near the end.'));
+        preferredVolumeTransitionRateSpinRow.set_subtitle(
+            _('Controls logarithmic acceleration. Higher values ramp faster near the end.'),
+        );
 
         window._settings.bind('preferred-volume-transition-rate', preferredVolumeTransitionRateSpinRow, 'value',
             Gio.SettingsBindFlags.DEFAULT,
