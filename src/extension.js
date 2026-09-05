@@ -243,11 +243,7 @@ export default class MprisPlayerControlExtension extends Extension {
 
             this._indicator.menu.open();
 
-            settingsMenuItem.connect('activate', () => {
-                void this.openPreferences().catch(e => {
-                    this._logger.error(e, 'failed to open extension preferences');
-                });
-            });
+            settingsMenuItem.connect('activate', () => { this.openPreferences(); });
 
             return Clutter.EVENT_STOP;
         }
