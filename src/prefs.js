@@ -112,9 +112,19 @@ export default class MprisPlayerControlPreferences extends ExtensionPreferences 
 
         window._settings.connect('changed::indicator-flexibility', updateTitleWidthSensitivity);
 
+        const showTrackPopupSwitchRow = new Adw.SwitchRow({
+            title: _('Show track name popup'),
+            subtitle: _('Show a popup with the full track name when hovering the track label.'),
+        });
+
+        window._settings.bind('show-track-popup', showTrackPopupSwitchRow, 'active',
+            Gio.SettingsBindFlags.DEFAULT,
+        );
+
         visualGroup.add(spacingSpinRow);
         visualGroup.add(titleWidthSpinRow);
         visualGroup.add(flexibilityComboRow);
+        visualGroup.add(showTrackPopupSwitchRow);
 
         const controlKeysLayout = Object.keys(CONTROL_KEYS_LAYOUT);
         const controlKeysLayoutList = Gtk.StringList.new(controlKeysLayout);

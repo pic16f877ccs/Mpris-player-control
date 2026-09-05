@@ -101,5 +101,10 @@
                 Sets the playback mode to random order, if this option is available.  
             </description>
         </key>
+        <key name="show-track-popup" type="b">
+            <default>false</default>
+            <summary>Show track name popup</summary>
+            <description>Show a popup with the track name when hovering the track label.</description>
+        </key>
     </schema>
 </schemalist>

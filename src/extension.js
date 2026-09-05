@@ -1,9 +1,12 @@
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
+import GObject from 'gi://GObject';
 import Pango from "gi://Pango";
 import St from 'gi://St';
 
 import {Extension, gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
+import * as BoxPointer from 'resource:///org/gnome/shell/ui/boxpointer.js';
+import * as Layout from 'resource:///org/gnome/shell/ui/layout.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
@@ -69,6 +72,8 @@ export default class MprisPlayerControlExtension extends Extension {
         this._indicatorBox.get_children()
             .forEach(child => {
                 if(child.get_name() === boxChildName) {
+                    this._trackPopup.deactivate();
+
                     this._indicatorBox.remove_child(child);
                 }
             });
@@ -77,6 +82,9 @@ export default class MprisPlayerControlExtension extends Extension {
     _insertIfHasNotControlBoxChild(boxChild, index) {
         if(!this._hasIndicatorBoxChild(boxChild.get_name())) {
             this._indicatorBox.insert_child_at_index(boxChild, index);
+
+            if (this._showTrackPopup)
+                this._trackPopup.activate();
         }
     }
 
@@ -330,6 +338,8 @@ export default class MprisPlayerControlExtension extends Extension {
         this._trackLabel.clutter_text.y_align = Clutter.ActorAlign.CENTER;
         this._trackLabel.clutter_text.ellipsize = Pango.EllipsizeMode.END;
 
+        this._trackPopup = new TrackPopup(this._trackLabel);
+
         this._indicatorBox.add_child(this._playerIcon);
         this._indicatorBox.add_child(this._controlBox);
         this._updateIndicatorFlexibility();
@@ -371,6 +381,8 @@ export default class MprisPlayerControlExtension extends Extension {
     _onTrackChanged() {
         this._currentTrackTitle = this._playerController.getCurrentTrackTitle()
             ?? _('Unknown title');
+
+        this._trackPopup.setTrackName(this._currentTrackTitle);
         this._updateIndicatorFlexibility();
     }
 
@@ -382,6 +394,8 @@ export default class MprisPlayerControlExtension extends Extension {
         this._removePlayerAppIcon();
         this._volumeControl.disconnectVolumeControl();
         this._disconnectSeekControlBox();
+        this._trackPopup.deactivate();
+        this._trackPopup.setTrackName(null);
         this._currentTrackTitle = null;
         this._updateIndicatorFlexibility();
         this._volumeControl.setActivePlayer(null);
@@ -440,6 +454,11 @@ export default class MprisPlayerControlExtension extends Extension {
             this._connectSeekControlBox();
             this._updatePlayerIcon(selectedPlayer.iconName);
 
+            if (this._showTrackPopup) {
+                this._trackPopup.activate();
+                this._trackPopup.setTrackName(this._currentTrackTitle);
+            }
+
         } catch (e) {
             this._logger.error(e, 'could not replace active player proxy');
 
@@ -490,6 +509,7 @@ export default class MprisPlayerControlExtension extends Extension {
         const statusChild = this._getStatusChild(selectChild);
         this._disablePlaybackIcons(Object.keys(this._controlButtonsHandlers));
         this._currentTrackTitle = null;
+        this._trackPopup.setTrackName(null);
 
         if (statusChild.includes(this._stopButton)) {
             if (statusChild.includes(this._pauseButton)) {
@@ -793,6 +813,7 @@ export default class MprisPlayerControlExtension extends Extension {
         this._mprisPlayerSeekOffset = this._settings.get_uint('seek-offset');
         this._mprisPlayerSeek = this._settings.get_boolean('enable-seek');
         this._showProgressIndicator = this._settings.get_boolean('show-progress-indicator');
+        this._showTrackPopup = this._settings.get_boolean('show-track-popup');
 
         if (!Object.keys(CONTROL_KEYS_LAYOUT).includes(this._playbackButtonLayout)) {
             this._playbackButtonLayout = 'Standard';
@@ -843,6 +864,17 @@ export default class MprisPlayerControlExtension extends Extension {
             'changed::shuffle', (settings, key) => {
                 this._playerController.syncShuffle(settings.get_boolean(key));
             },
+            'changed::show-track-popup', (settings, key) => {
+                this._showTrackPopup = settings.get_boolean(key);
+                if (this._showTrackPopup) {
+                    this._trackPopup.activate();
+                    this._trackPopup.setTrackName(this._currentTrackTitle);
+                } else {
+                log('Deactivate ' + this._showTrackPopup);
+                    this._trackPopup.deactivate();
+                    this._trackPopup.setTrackName(null);
+                }
+            },
             this
         );
 
@@ -863,6 +895,9 @@ export default class MprisPlayerControlExtension extends Extension {
 
         this._volumeControl?.destroy();
         this._volumeControl = null;
+
+        this._trackPopup?.destroy();
+        this._trackPopup = null;
 
         this._disconnectSeekControlBox();
         this._disconnectPlaybackButtons(Object.keys(this._controlButtonsHandlers));
@@ -892,4 +927,89 @@ function formatTimeUS(us) {
     return hours
         ? `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
         : `${minutes}:${String(seconds).padStart(2, '0')}`;
+}
+
+class TrackPopup {
+    constructor(trackLabel) {
+        this._trackLabel = trackLabel;
+        this._boxPointer = new BoxPointer.BoxPointer(St.Side.BOTTOM);
+        this._boxPointer.style_class = 'track-popup-boxpointer';
+        this._hide();
+
+        this._hbox = new St.BoxLayout({
+            style_class: 'track-popup-content',
+            x_expand: true,
+        });
+        this._label = new St.Label({
+            style_class: 'track-popup-label',
+            x_align: Clutter.ActorAlign.CENTER,
+            x_expand: true,
+        });
+        this._label.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        this._label.clutter_text.line_alignment = Pango.Alignment.CENTER;
+        this._hbox.add_child(this._label);
+        this._boxPointer.bin.set_child(this._hbox);
+        Main.uiGroup.add_child(this._boxPointer);
+
+        this._active = false;
+        this._trackName = '';
+        this._trackLabel.reactive = true;
+    }
+
+    activate() {
+        if (this._active || !this._trackLabel)
+            return;
+
+        this._trackLabel?.connectObject(
+            'enter-event', () => this._show(),
+            'leave-event', () => this._hide(),
+            this,
+        );
+
+        this._active = true;
+        log('Activate ' + this._active);
+    }
+
+    deactivate() {
+        if (!this._active)
+            return;
+
+        this._hide();
+
+        this._trackLabel?.disconnectObject(this);
+        this._active = false;
+        log('Deactivate ' + this._active);
+    }
+
+    setTrackName(trackName) {
+        if (!this._active)
+            return;
+
+        this._trackName = trackName ?? '';
+        this._label.text = this._trackName;
+    }
+
+    _show() {
+        if (!this._active || !this._trackName)
+            return;
+        this._label.text = this._trackName;
+        this._boxPointer.setPosition(this._trackLabel, 0.5);
+        this._boxPointer.show();
+    }
+
+    _hide() {
+        this._boxPointer?.hide();
+    }
+
+    destroy() {
+        this.deactivate();
+        if (this._boxPointer) {
+            this._boxPointer.get_parent()?.remove_child(this._boxPointer);
+            this._boxPointer?.destroy();
+            this._boxPointer = null;
+        }
+        this._label = null;
+        this._trackLabel = null;
+        this._trackName = '';
+    }
 }
