@@ -6,10 +6,11 @@
     "shell-version": [
         "48",
         "49",
-        "50"
+        "50",
+        "51"
     ],
     "settings-schema": "org.gnome.shell.extensions.mpris-player-control",
     "version": 1,
     "url": "https://github.com/pic16f877ccs/Mpris-player-control",
-    "version-name": "1.0.0"
+    "version-name": "1.1.0"
 }
